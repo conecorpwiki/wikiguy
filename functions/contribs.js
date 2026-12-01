@@ -1,6 +1,6 @@
-const { fetch } = require("./utils.js");
+const { fetch, assertJsonResponse } = require("./utils.js");
 const { EMOJIS } = require("../config.js");
-const { getBotName } = require("../bot/name.js");
+const { getBotUserAgent } = require("../bot/name.js");
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 
 async function getContributionScores(wikiConfig, days = "7") {
@@ -14,7 +14,8 @@ async function getContributionScores(wikiConfig, days = "7") {
         });
 
         const url = `${wikiConfig.apiEndpoint}?${params.toString()}`;
-        const res = await fetch(url, { headers: { "User-Agent": `${getBotName()} Discord bot` } });
+        const res = await fetch(url, { headers: { "User-Agent": getBotUserAgent() } });
+        await assertJsonResponse(res);
         const json = await res.json();
         const html = json.parse?.text?.["*"];
 

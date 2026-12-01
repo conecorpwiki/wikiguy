@@ -1,5 +1,5 @@
-const { fetch } = require("./utils.js");
-const { getBotName } = require("../bot/name.js");
+const { fetch, assertJsonResponse } = require("./utils.js");
+const { getBotUserAgent } = require("../bot/name.js");
 const {
     ContainerBuilder,
     MediaGalleryBuilder,
@@ -41,10 +41,11 @@ async function handleFileRequest(wikiConfig, fileName, interaction) {
 
     try {
         const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
-            headers: { "User-Agent": `${getBotName()} Discord bot` }
+            headers: { "User-Agent": getBotUserAgent() }
         });
 
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+        await assertJsonResponse(res);
 
         const json = await res.json();
         const pages = json.query?.pages;

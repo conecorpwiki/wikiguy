@@ -24,8 +24,8 @@ const {
     EMOJIS,
     NOT_FOUND_DELETE_MS
 } = require("../config.js");
-const { getBotName } = require("./name.js");
-const { fetch, truncateToParagraphs: truncateContentToParagraphs } = require("../functions/utils.js");
+const { getBotName, getBotUserAgent } = require("./name.js");
+const { fetch, truncateToParagraphs: truncateContentToParagraphs, assertJsonResponse } = require("../functions/utils.js");
 
 const {
     ContainerBuilder,
@@ -87,13 +87,14 @@ function sendInteractionError(interaction, error, tag) {
 async function fetchWikiChoices(wikiConfig, params, listKey, isFileSearch) {
     try {
         const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
-            headers: { "User-Agent": `${getBotName()} Discord bot` },
+            headers: { "User-Agent": getBotUserAgent() },
             signal: AbortSignal.timeout(3000)
         });
         if (!res.ok) {
             console.warn(`Wiki API returned ${res.status} for ${listKey} (${wikiConfig.apiEndpoint})`);
             return [];
         }
+        await assertJsonResponse(res);
 
         const json = await res.json();
         const items = json.query?.[listKey] || [];

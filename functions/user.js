@@ -1,8 +1,7 @@
 const cheerio = require("cheerio");
-const { fetch } = require("./utils.js");
+const { fetch, assertJsonResponse } = require("./utils.js");
 const { getPageData } = require("./page.js");
-const { getBotName } = require("../bot/name.js");
-const getBotUserAgent = () => `${getBotName()} Discord bot`;
+const { getBotName, getBotUserAgent } = require("../bot/name.js");
 
 async function getUserProfile(username, wikiConfig) {
     const normalized = String(username).trim().replace(/^User\s*:\s*/i, "").replace(/^@/, "");
@@ -12,6 +11,7 @@ async function getUserProfile(username, wikiConfig) {
     try {
         const response = await fetch(`${wikiConfig.apiEndpoint}?${params}`, { headers: { "User-Agent": getBotUserAgent() } });
         if (!response.ok) return null;
+        await assertJsonResponse(response);
         const user = (await response.json()).query?.users?.[0];
         if (!user || user.invalid !== undefined || user.userid === 0) return null;
         let avatarUrl = null;
@@ -33,7 +33,9 @@ async function getUserProfile(username, wikiConfig) {
         if (visibleGroups.length) {
             try {
                 const labelParams = new URLSearchParams({ action: "query", format: "json", meta: "allmessages", ammessages: visibleGroups.map(group => `group-${group}-member`).join("|"), amlang: "content" });
-        const messages = (await (await fetch(`${wikiConfig.apiEndpoint}?${labelParams}`, { headers: { "User-Agent": getBotUserAgent() } })).json()).query?.allmessages || [];
+        const labelResponse = await fetch(`${wikiConfig.apiEndpoint}?${labelParams}`, { headers: { "User-Agent": getBotUserAgent() } });
+        await assertJsonResponse(labelResponse);
+        const messages = (await labelResponse.json()).query?.allmessages || [];
                 Object.assign(labels, Object.fromEntries(messages.filter(message => message['*'] && !message['*'].includes("⧼")).map(message => [message.name, message['*']])));
             } catch (err) { console.warn("Failed to fetch on-wiki group labels:", err.message); }
         }

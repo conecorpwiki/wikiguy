@@ -87,4 +87,27 @@ function truncateToParagraphs(text, maxParagraphs = 2, maxCharacters = null) {
     return result;
 }
 
-module.exports = { fetch, retry, truncateToParagraphs };
+/**
+ * Fail loudly with the real HTTP status when a MediaWiki API responds with a
+ * Cloudflare challenge/block page instead of JSON, before attempting to parse it.
+ */
+async function assertJsonResponse(res) {
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && /json/i.test(contentType)) return;
+
+    // We only reach here when we are about to throw, so consume the body directly.
+    // (res.clone() can stall on large challenge pages because the original body
+    // is never read.)
+    const body = await res.text().catch(() => '');
+    const meta = [
+        `HTTP ${res.status} ${res.statusText}`,
+        `content-type=${contentType || '(none)'}`,
+        `cf-ray=${res.headers.get('cf-ray') || '-'}`,
+        `cf-mitigated=${res.headers.get('cf-mitigated') || '-'}`,
+        `url=${res.url || '(unknown)'}`
+    ].join('; ');
+    console.warn('API returned a non-JSON response:', meta, 'body:', JSON.stringify(body.slice(0, 200)));
+    throw new Error(`API returned a non-JSON response (${meta})`);
+}
+
+module.exports = { fetch, retry, truncateToParagraphs, assertJsonResponse };

@@ -1,9 +1,7 @@
-const { fetch, truncateToParagraphs: truncateContentToParagraphs } = require("./utils.js");  
+const { fetch, truncateToParagraphs: truncateContentToParagraphs, assertJsonResponse } = require("./utils.js");  
 const { PAGE_CACHE_MS, WIKIS } = require("../config.js");
-const { getBotName } = require("../bot/name.js");
+const { getBotName, getBotUserAgent } = require("../bot/name.js");
 const cheerio = require('cheerio');
-
-const getBotUserAgent = () => `${getBotName()} Discord bot`;
 
 // MediaWiki serves Special:Badtitle when a requested title is invalid. It is
 // never a real page the bot should embed, even though the API reports it as
@@ -239,6 +237,7 @@ async function findCanonicalTitle(input, wikiConfig) {
         const res = await fetch(`${wikiConfig.apiEndpoint}?${directParams.toString()}`, { 
             headers: { "User-Agent": getBotUserAgent() }
         });
+        await assertJsonResponse(res);
         const json = await res.json();
         const pageId = json.query?.pageids?.[0];
         const page = json.query?.pages?.[pageId];
@@ -263,6 +262,7 @@ async function findCanonicalTitle(input, wikiConfig) {
         const searchRes = await fetch(`${wikiConfig.apiEndpoint}?${searchParams.toString()}`, {
             headers: { "User-Agent": getBotUserAgent() }
         });
+        await assertJsonResponse(searchRes);
         const searchJson = await searchRes.json();
         const topResult = searchJson.query?.search?.[0];
 
@@ -314,6 +314,7 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
         const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
             headers: { "User-Agent": getBotUserAgent() }
         });
+        await assertJsonResponse(res);
         const json = await res.json();
 
         let pageId = json.query?.pageids?.[0];
@@ -378,6 +379,7 @@ async function getInterwikiEntries(sourceWikiConfig, prefix) {
         const res = await fetch(`${sourceWikiConfig.apiEndpoint}?${params.toString()}`, {
             headers: { 'User-Agent': getBotUserAgent() }
         });
+        await assertJsonResponse(res);
         const json = await res.json();
         for (const entry of json.query?.interwikemap || []) {
             if (String(entry.prefix || '').toLowerCase() === prefix.toLowerCase()) addEntry(entry);
@@ -526,6 +528,7 @@ async function getSectionChoices(pageTitle, prefix, wikiConfig) {
     const params = new URLSearchParams({ action: "parse", format: "json", prop: "sections", page: canonical });
     try {
         const res = await fetch(`${wikiConfig.apiEndpoint}?${params}`, { headers: { "User-Agent": getBotUserAgent() } });
+        await assertJsonResponse(res);
         const sections = (await res.json()).parse?.sections || [];
         const search = String(prefix || "").toLowerCase();
         return sections
@@ -558,6 +561,7 @@ async function getWikiContent(pageTitle, wikiConfig) {
         });
 
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+        await assertJsonResponse(res);
         const json = await res.json();
 
         if (json?.parse?.text?.["*"]) {
@@ -584,6 +588,7 @@ async function getSectionIndex(pageTitle, sectionName, wikiConfig) {
             headers: { "User-Agent": getBotUserAgent() }
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+        await assertJsonResponse(res);
         const json = await res.json();
 
         const sections = json.parse?.sections || [];
@@ -646,6 +651,7 @@ async function getSectionContent(pageTitle, sectionName, wikiConfig) {
         const res = await fetch(`${wikiConfig.apiEndpoint}?${params}`, {
             headers: { "User-Agent": getBotUserAgent() }
         });
+        await assertJsonResponse(res);
         const json = await res.json();
 
         const html = json.parse?.text?.["*"];
@@ -703,6 +709,7 @@ async function getLeadSection(pageTitle, wikiConfig) {
         const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
             headers: { "User-Agent": getBotUserAgent() }
         });
+        await assertJsonResponse(res);
         const json = await res.json();
         const pages = json.query?.pages;
         if (!pages) return null;

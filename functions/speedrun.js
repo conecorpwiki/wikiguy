@@ -1,7 +1,7 @@
-const { fetch } = require("./utils.js");
+const { fetch, assertJsonResponse } = require("./utils.js");
 const { ContainerBuilder, SectionBuilder, TextDisplayBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
 const { WIKIS, EMOJIS } = require("../config.js");
-const { getBotName } = require("../bot/name.js");
+const { getBotUserAgent } = require("../bot/name.js");
 const { getPageData } = require("./page.js");
 
 const SB64_CATEGORY_IDS = {
@@ -226,7 +226,7 @@ async function getLeaderboardData(gameId, categoryId, levelId = null, variables 
     }
 
     const res = await fetch(url, {
-        headers: { "User-Agent": `${getBotName()} Discord bot` },
+        headers: { "User-Agent": getBotUserAgent() },
         signal: AbortSignal.timeout(5000)
     });
     if (!res.ok) {
@@ -236,6 +236,7 @@ async function getLeaderboardData(gameId, categoryId, levelId = null, variables 
         err.status = res.status;
         throw err;
     }
+    await assertJsonResponse(res);
     return await res.json();
 }
 
