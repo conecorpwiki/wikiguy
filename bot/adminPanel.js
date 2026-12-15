@@ -52,7 +52,6 @@ const { syncGuildCommands, COMMAND_DESCRIPTIONS } = require("./commands.js");
 
 const EDIT_PREFIX = "admin:edit:";
 const MODAL_PREFIX = "admin:modal:";
-const SELECT_DEFAULT_WIKI = "admin:select:defaultWiki";
 const RESET_ID = "admin:reset";
 const EXPORT_ID = "admin:export";
 const BACK_ID = "admin:back";
@@ -210,28 +209,6 @@ function buildPanel(guild, note = null) {
         { id: "features", label: "Customise features", emoji: "🧩", style: ButtonStyle.Secondary }
     ));
 
-    container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
-            new StringSelectMenuBuilder()
-                .setCustomId(SELECT_DEFAULT_WIKI)
-                .setPlaceholder("Default wiki preset")
-                .addOptions((enabledWikis.length ? enabledWikis : Object.keys(catalogue)).slice(0, 25).map(key => {
-                    const wikiUrl = String(catalogue[key]?.baseUrl || "")
-                        .replace(/^https?:\/\//i, "")
-                        .replace(/[[\]]/g, "")
-                        .replace(/\/+$/, "");
-                    let description = `Set this wiki as default; ${wikiUrl}`.trim();
-                    if (description.length > 100) description = `${description.slice(0, 97)}...`;
-                    return {
-                        label: String(catalogue[key]?.name || key).slice(0, 100),
-                        value: key,
-                        description,
-                        default: key === defaultWiki
-                    };
-                }))
-        )
-    );
-
     // Speedrun presets + reset.
     const utilityRow = [];
     if (speedrunEnabled) {
@@ -266,6 +243,7 @@ function buildPanel(guild, note = null) {
         new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId(`${EDIT_PREFIX}addwiki`).setLabel("Add wiki").setEmoji("➕").setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(`${EDIT_PREFIX}removewiki`).setLabel("Remove wiki").setEmoji("➖").setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}defaultwiki`).setLabel("Default wiki").setEmoji("🎯").setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(EXPORT_ID).setLabel("Export config").setEmoji("📤").setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(`${EDIT_PREFIX}import`).setLabel("Import config").setEmoji("📥").setStyle(ButtonStyle.Secondary)
         )
@@ -507,6 +485,9 @@ function buildModal(type, guild) {
     const member = guild.members?.me;
     // Same fallback as the panel: show what Discord already has.
     const nickname = profile.name || member?.nickname || "";
+    const enabledWikis = getEnabledWikiKeys(guild.id);
+    const catalogue = getServerWikis(guild.id);
+    const defaultWiki = getDefaultWikiKey(guild.id);
     const modal = new ModalBuilder().setCustomId(`${MODAL_PREFIX}${type}`);
 
     if (type === "profile") {
@@ -659,6 +640,29 @@ function buildModal(type, guild) {
         ).addLabelComponents(
             new LabelBuilder().setLabel("Wiki keys to remove (comma separated)").setTextInputComponent(
                 textInput({ id: "wikiKey" })
+            )
+        );
+    } else if (type === "defaultwiki") {
+        modal.setTitle("Default wiki").addLabelComponents(
+            new LabelBuilder().setLabel("Default wiki preset").setStringSelectMenuComponent(
+                new StringSelectMenuBuilder()
+                    .setCustomId("defaultWiki")
+                    .setPlaceholder("Choose a wiki")
+                    .setRequired(true)
+                    .addOptions((enabledWikis.length ? enabledWikis : Object.keys(catalogue)).slice(0, 25).map(key => {
+                        const wikiUrl = String(catalogue[key]?.baseUrl || "")
+                            .replace(/^https?:\/\//i, "")
+                            .replace(/[[\]]/g, "")
+                            .replace(/\/+$/, "");
+                        let description = `Set this wiki as default; ${wikiUrl}`.trim();
+                        if (description.length > 100) description = `${description.slice(0, 97)}...`;
+                        return {
+                            label: String(catalogue[key]?.name || key).slice(0, 100),
+                            value: key,
+                            description,
+                            default: key === defaultWiki
+                        };
+                    }))
             )
         );
     } else if (type === "export") {
@@ -1005,6 +1009,9 @@ async function handleAdminModal(interaction) {
         }
         const code = exportConfig(filtered);
         return interaction.editReply({ components: [buildExportView(interaction.guild, code)] }).catch(() => {});
+    } else if (type === "defaultwiki") {
+        const key = interaction.fields.getStringSelectValues("defaultWiki")[0];
+        saveOk = Boolean(key) && setServerOverrides(guildId, { defaultWiki: key });
     } else if (type === "wikimap") {
         const parsed = parseWikiMap(interaction.fields.getTextInputValue("wikiMap"));
         if (parsed.error) {
@@ -1124,22 +1131,6 @@ async function handleAdminInteraction(interaction) {
             console.warn("Failed to re-register commands:", error.message)
         );
         return refreshPanel(interaction, "Reset to config.js defaults.").then(() => true);
-    }
-
-    if (interaction.isStringSelectMenu?.() && interaction.customId === SELECT_DEFAULT_WIKI) {
-        if (!hasAdminAccess(interaction)) return true;
-        await interaction.deferUpdate().catch(() => {});
-        const wasConfigured = isServerConfigured(interaction.guildId);
-        if (!setServerOverrides(interaction.guildId, { defaultWiki: interaction.values[0] })) {
-            await replySaveError(interaction);
-            return true;
-        }
-        if (!wasConfigured) {
-            await syncGuildCommands(interaction.guild).catch(error =>
-                console.warn("Failed to re-register commands:", error.message)
-            );
-        }
-        return refreshPanel(interaction).then(() => true);
     }
 
     return false;
