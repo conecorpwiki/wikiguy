@@ -75,6 +75,10 @@ const ADD_WIKI_PREFILL = JSON.stringify(ADD_WIKI_TEMPLATE, null, 2);
 
 const isHttpUrl = value => typeof value === "string" && /^https?:\/\/\S+$/i.test(value);
 
+// Shown in the wiki map editor when there is nothing to edit yet. It is
+// ignored when submitted unchanged.
+const PLACEHOLDER_WIKI_MAP = { "000000000000000000": "wiki-key" };
+
 // setTimeout cannot handle delays above 2^31-1 ms.
 const MAX_INTERVAL_MINUTES = Math.floor((2 ** 31 - 1) / 60000);
 
@@ -355,6 +359,9 @@ function parseLayoutValue(text) {
     try {
         return { value: JSON.parse(normalizeLooseJson(raw)) };
     } catch {
+        // Keep placeholder-style numbers ("000") as text so they can be told
+        // apart from a real 0.
+        if (/^0\d+$/.test(raw)) return { value: raw };
         const num = Number(raw);
         if (raw !== "" && Number.isFinite(num)) return { value: num };
         if (raw === "true" || raw === "false") return { value: raw === "true" };
@@ -412,21 +419,22 @@ function parseKeyValueLayout(text) {
     return { values };
 }
 
-// Layout shown in the Event tracker's Advanced field. Placeholder values are
-// ignored when submitted unchanged.
+// Layout shown in the Event tracker's Advanced field. Unset values use the
+// placeholder 000 / {} and are ignored when submitted unchanged.
 function formatEventAdvanced(guildId) {
-    const config = getEventTrackerConfig(guildId);
     const saved = getServerConfig(guildId).eventTracker || {};
+    const value = (key, fallback) => (saved[key] === undefined || saved[key] === null ? fallback : saved[key]);
     const distribution = saved.distribution && Object.keys(saved.distribution).length > 0
         ? saved.distribution
         : {};
+
     return [
-        `lookaheadDays: ${config.lookaheadDays ?? 365},`,
+        `lookaheadDays: ${value("lookaheadDays", "000")},`,
         `distribution: ${JSON.stringify(distribution)},`,
-        `createDiscordEvents: ${config.createDiscordEvents ?? false},`,
-        `fetchRetryAttempts: ${config.fetchRetryAttempts ?? 3},`,
-        `requestStaggerMs: ${config.requestStaggerMs ?? 750},`,
-        `maxPages: ${config.maxPages ?? 10},`
+        `createDiscordEvents: ${value("createDiscordEvents", false)},`,
+        `fetchRetryAttempts: ${value("fetchRetryAttempts", "000")},`,
+        `requestStaggerMs: ${value("requestStaggerMs", "000")},`,
+        `maxPages: ${value("maxPages", "000")},`
     ].join("\n");
 }
 
@@ -771,7 +779,7 @@ function buildModal(type, guild) {
         }
         labels.push(
             new LabelBuilder().setLabel("Wiki map").setDescription("One per line: ID: wiki-key, (quotes and commas optional)").setTextInputComponent(
-                textInput({ id: "wikiMap", value: formatWikiMap(getServerWikiMap(guild.id)), style: TextInputStyle.Paragraph })
+                textInput({ id: "wikiMap", value: formatWikiMap(getServerWikiMap(guild.id)) || formatWikiMap(PLACEHOLDER_WIKI_MAP), style: TextInputStyle.Paragraph })
             ),
             new LabelBuilder().setLabel("Add wikis (JSON)").setDescription("name, baseUrl, apiEndpoint, articlePath required; prefix/emoji optional").setTextInputComponent(
                 textInput({ id: "wikiJson", value: ADD_WIKI_PREFILL, style: TextInputStyle.Paragraph })
@@ -809,6 +817,12 @@ function buildModal(type, guild) {
                 })
             )
         );
+    } else if (type === "reset") {
+        modal.setTitle("Reset configuration").addLabelComponents(
+            new LabelBuilder().setLabel("Reset all saved settings for this server?").setCheckboxComponent(
+                new CheckboxBuilder().setCustomId("confirmReset")
+            )
+        );
     } else {
         return null;
     }
@@ -839,6 +853,8 @@ function replySaveError(interaction) {
 function applyWikiMapValue(guildId, value, catalogue = getServerWikis(guildId)) {
     const parsed = parseWikiMap(value);
     if (parsed.error) return { error: parsed.error };
+    // The barebones example is ignored when submitted unchanged.
+    if (JSON.stringify(parsed.map) === JSON.stringify(PLACEHOLDER_WIKI_MAP)) return {};
     const unknown = [...new Set(Object.values(parsed.map).filter(key => !catalogue[key]))];
     if (unknown.length > 0) {
         return { error: `Unknown wiki key(s): ${unknown.map(key => `\`${key}\``).join(", ")}. Add them with Add wiki first.` };
@@ -1142,7 +1158,7 @@ async function handleAdminModal(interaction) {
                 }
             }
             for (const key of ["fetchRetryAttempts", "requestStaggerMs", "maxPages"]) {
-                if (errorMessage || advanced[key] === undefined) continue;
+                if (errorMessage || advanced[key] === undefined || advanced[key] === "000") continue;
                 const value = Number(advanced[key]);
                 if (!Number.isFinite(value) || value < 0) errorMessage = `${key} must be a non-negative number.`;
                 else patch[key] = value;
@@ -1372,6 +1388,17 @@ async function handleAdminModal(interaction) {
         } catch (error) {
             errorMessage = error.message;
         }
+    } else if (type === "reset") {
+        if (!interaction.fields.getCheckbox("confirmReset")) {
+            return refreshPanel(interaction, "Reset cancelled.");
+        }
+        if (!resetServerOverrides(guildId)) {
+            errorMessage = "Could not save your settings. Please try again later.";
+        } else {
+            // Commands are rebuilt from the reset configuration.
+            registrationChanged = true;
+            successNote = "Reset to config.js defaults.";
+        }
     } else {
         return;
     }
@@ -1455,15 +1482,13 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId === RESET_ID) {
         if (!hasAdminAccess(interaction)) return true;
-        await interaction.deferUpdate().catch(() => {});
-        if (!resetServerOverrides(interaction.guildId)) {
-            await replySaveError(interaction);
-            return true;
+        const modal = buildModal("reset", interaction.guild);
+        if (modal) {
+            await interaction.showModal(modal).catch(error =>
+                console.warn("Failed to show the reset modal:", error.message)
+            );
         }
-        await syncGuildCommands(interaction.guild).catch(error =>
-            console.warn("Failed to re-register commands:", error.message)
-        );
-        return refreshPanel(interaction, "Reset to config.js defaults.").then(() => true);
+        return true;
     }
 
     return false;
