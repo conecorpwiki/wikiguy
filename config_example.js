@@ -1,4 +1,5 @@
-// Copy this file to config.js and replace the example values.
+// @deprecated Servers are configured with /admin now. Copy this file to
+// config.js only when self-hosting and you want deployment-level defaults.
 // --- WIKI CONFIGURATION ---
 const BOT_NAME = "";
 
@@ -29,7 +30,6 @@ const COMMANDS = {
     random: true,
     cosmetic: true,
     admin: true,
-    config: true,
     upload: true
 };
 
@@ -39,9 +39,9 @@ const FEATURES = {
     visitTracker: false,
     eventTracker: false,
     discordEvents: false,
-    deletionWatch: true,
-    talkWatch: true,
-    uploads: true
+    deletionWatch: false,
+    talkWatch: false,
+    uploads: false
 };
 
 // /speedrun presets: each preset groups the subcommands it covers.
@@ -50,8 +50,16 @@ const SPEEDRUN_PRESETS = {
     "untitled-tag-game": { label: "untitled tag game", subcommands: ["utg", "ufg"] }
 };
 
-// Users allowed to use /admin and /config (in addition to MANAGE_SERVER).
+// Users allowed to use /admin (in addition to MANAGE_SERVER).
 const ADMIN_USER_IDS = ["538674236127182866"];
+
+// /admin settings are stored in data/server-config.json and backed up to
+// backups/ on startup and every intervalMs (12 hours by default).
+const CONFIG_BACKUP = {
+    intervalMs: 12 * 60 * 60 * 1000,
+    debounceMs: 2 * 60 * 1000,
+    retention: 30
+};
 
 // Per-server configuration, keyed by Discord server ID. `default` applies to
 // every server. Values saved with /admin override this object.
@@ -63,10 +71,14 @@ const editMe = {
         banner: "",   // server banner image URL
         defaultWiki: null, // wiki preset used when nothing else matches
         wikis: null,       // enabled wiki presets (null = all)
+        customWikis: {},   // extra wiki presets added with /admin
+        wikiMap: null,     // channel ID -> wiki key (null = use WIKI_MAP)
         commands: {},      // { commandName: true/false }
         features: {},      // { featureName: true/false }
-        speedrunPresets: {}, // { presetName: true/false }
-        trackerRoleId: null  // role pinged by the Roblox tracker
+        speedrunPresets: [], // ["conecorp"] or { presetName: true/false }
+        trackerRoleId: null, // role pinged by the Roblox tracker
+        deletionChannelId: null, // falls back to DELETION_CHANNEL_ID
+        talkChannelId: null     // falls back to TALK_CHANNEL_ID
     },
     // "123456789012345678": {
     //     name: "My Bot",
@@ -134,14 +146,8 @@ const EMOJIS = {
     contribs: ""
 };
 const WEB_SERVER = true;
-const STATUS_INTERVAL_MS = 5 * 60 * 1000;
 const PAGE_CACHE_MS = 30 * 60 * 1000;
 const NOT_FOUND_DELETE_MS = 5000;
-
-// --- DISCORD STATUSES ---
-const STATUS_OPTIONS = [
-    { type: 4, text: "your wiki" },
-];
 
 module.exports = {
     BOT_NAME,
@@ -151,6 +157,7 @@ module.exports = {
     FEATURES,
     SPEEDRUN_PRESETS,
     ADMIN_USER_IDS,
+    CONFIG_BACKUP,
     editMe,
     UPLOAD,
     COSMETIC,
@@ -166,8 +173,6 @@ module.exports = {
     INLINE_TEXT,
     EMOJIS,
     WEB_SERVER,
-    STATUS_INTERVAL_MS,
     PAGE_CACHE_MS,
-    NOT_FOUND_DELETE_MS,
-    STATUS_OPTIONS
+    NOT_FOUND_DELETE_MS
 };

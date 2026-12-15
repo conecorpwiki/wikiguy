@@ -5,14 +5,21 @@ const {
     COMMANDS,
     FEATURES,
     WIKIS,
+    WIKI_MAP,
     ADMIN_USER_IDS,
     UPLOAD,
     COSMETIC,
-    TRACKER
+    TRACKER,
+    EVENT_TRACKER,
+    CONFIG_BACKUP,
+    DELETION_CHANNEL_ID,
+    TALK_CHANNEL_ID
 } = require("../config.js");
 
 const DATA_DIR = path.join(__dirname, "..", "data");
 const STATE_PATH = path.join(DATA_DIR, "server-config.json");
+const BACKUP_DIR = path.join(__dirname, "..", "backups");
+const BACKUP_PATTERN = /^server-config-.*\.json$/;
 
 // Slash commands that only exist in one server, no matter what a server saves.
 const GUILD_LOCKED_COMMANDS = {
@@ -37,20 +44,127 @@ const GUILD_LOCKED_SPEEDRUN_PRESETS = {
 
 let saved = {};
 
-function load() {
+function readJson(file) {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+// Writes to a temp file first and renames it into place, so a crash or a full
+// disk can never leave a half-written data file.
+function persist(data) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tempPath = `${STATE_PATH}.tmp`;
     try {
-        if (!fs.existsSync(STATE_PATH)) return;
-        const parsed = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
-        saved = parsed && typeof parsed === "object" ? parsed : {};
+        fs.writeFileSync(tempPath, `${JSON.stringify(data, null, 2)}\n`);
+        fs.renameSync(tempPath, STATE_PATH);
     } catch (error) {
-        console.warn("Could not read data/server-config.json, starting fresh:", error.message);
-        saved = {};
+        try {
+            fs.rmSync(tempPath, { force: true });
+        } catch {}
+        throw error;
     }
 }
 
-function save() {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(STATE_PATH, `${JSON.stringify(saved, null, 2)}\n`);
+function ensureBackupDir() {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+}
+
+function listBackups() {
+    try {
+        if (!fs.existsSync(BACKUP_DIR)) return [];
+        return fs.readdirSync(BACKUP_DIR).filter(name => BACKUP_PATTERN.test(name)).sort();
+    } catch {
+        return [];
+    }
+}
+
+function pruneBackups() {
+    const retention = Number(CONFIG_BACKUP?.retention) > 0 ? Number(CONFIG_BACKUP.retention) : 30;
+    const files = listBackups();
+    while (files.length > retention) {
+        const oldest = files.shift();
+        try {
+            fs.rmSync(path.join(BACKUP_DIR, oldest), { force: true });
+        } catch (error) {
+            console.warn(`Could not remove old backup ${oldest}:`, error.message);
+        }
+    }
+}
+
+function createBackup(reason = "scheduled") {
+    try {
+        if (!fs.existsSync(STATE_PATH)) return null;
+        ensureBackupDir();
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const target = path.join(BACKUP_DIR, `server-config-${stamp}.json`);
+        fs.copyFileSync(STATE_PATH, target);
+        pruneBackups();
+        return target;
+    } catch (error) {
+        console.error(`Could not create a server config backup (${reason}):`, error.message);
+        return null;
+    }
+}
+
+function startConfigBackups(intervalMs) {
+    ensureBackupDir();
+    createBackup("startup");
+    const configured = Number(CONFIG_BACKUP?.intervalMs);
+    const ms = Number(intervalMs) > 0
+        ? Number(intervalMs)
+        : Number.isFinite(configured) && configured > 0 ? configured : 12 * 60 * 60 * 1000;
+    const timer = setInterval(() => createBackup("scheduled"), ms);
+    timer.unref?.();
+    console.log(`serverConfig: backing up to backups/ every ${Math.round(ms / 60000)} minutes.`);
+    return timer;
+}
+
+// After /admin edits, wait until the server stops changing things, then back
+// up once. Every new edit restarts the wait.
+let backupTimer = null;
+
+function scheduleConfigBackup() {
+    if (backupTimer) clearTimeout(backupTimer);
+    const configured = Number(CONFIG_BACKUP?.debounceMs);
+    const delay = Number.isFinite(configured) && configured > 0 ? configured : 2 * 60 * 1000;
+    backupTimer = setTimeout(() => {
+        backupTimer = null;
+        createBackup("after /admin changes");
+    }, delay);
+    backupTimer.unref?.();
+}
+
+// Reads data/server-config.json. If it is missing or corrupt, the newest
+// readable backup is restored instead, so /admin settings survive data loss.
+function load() {
+    if (fs.existsSync(STATE_PATH)) {
+        try {
+            const parsed = readJson(STATE_PATH);
+            saved = parsed && typeof parsed === "object" ? parsed : {};
+            return;
+        } catch (error) {
+            console.warn("Could not read data/server-config.json:", error.message);
+        }
+    }
+
+    const backups = listBackups();
+    while (backups.length > 0) {
+        const name = backups.pop();
+        try {
+            const parsed = readJson(path.join(BACKUP_DIR, name));
+            saved = parsed && typeof parsed === "object" ? parsed : {};
+            try {
+                persist(saved);
+            } catch (error) {
+                console.warn("Could not write the restored settings to data/server-config.json:", error.message);
+            }
+            console.warn(`serverConfig: restored settings from backup ${name}.`);
+            return;
+        } catch (error) {
+            console.warn(`Could not read backup ${name}:`, error.message);
+        }
+    }
+
+    saved = {};
 }
 
 function isPlainObject(value) {
@@ -84,31 +198,74 @@ function getSavedConfig(guildId) {
     return id && saved[id] ? saved[id] : {};
 }
 
-function setServerOverrides(guildId, patch) {
-    if (!guildId) return;
+// A server counts as set up once it has saved settings (or has editMe defaults).
+function isServerConfigured(guildId) {
+    if (!guildId) return true;
     const id = String(guildId);
-    saved[id] = deepMerge(saved[id] || {}, patch);
-    save();
+    return Boolean(saved[id] || editMe?.[id]);
+}
+
+function setServerOverrides(guildId, patch) {
+    if (!guildId) return false;
+    const id = String(guildId);
+    const next = { ...saved, [id]: deepMerge(saved[id] || {}, patch) };
+    try {
+        persist(next);
+        saved = next;
+        scheduleConfigBackup();
+        return true;
+    } catch (error) {
+        console.error("Could not save server config:", error.message);
+        return false;
+    }
 }
 
 function resetServerOverrides(guildId) {
-    if (!guildId) return;
-    delete saved[String(guildId)];
-    save();
+    if (!guildId) return false;
+    const id = String(guildId);
+    const next = { ...saved };
+    delete next[id];
+    try {
+        persist(next);
+        saved = next;
+        scheduleConfigBackup();
+        return true;
+    } catch (error) {
+        console.error("Could not save server config:", error.message);
+        return false;
+    }
 }
 
 function getServerCommandEnabled(guildId, commandName) {
-    if (commandName === "admin" || commandName === "config") return true;
+    if (commandName === "admin") return true;
     const lockedGuild = GUILD_LOCKED_COMMANDS[commandName];
     if (lockedGuild && String(guildId) !== String(lockedGuild)) return false;
-    if (COMMANDS[commandName] === false) return false;
     const config = getServerConfig(guildId);
     const value = config.commands?.[commandName];
-    return typeof value === "boolean" ? value : true;
+    // A per-server choice wins over the global default in config.js.
+    if (typeof value === "boolean") return value;
+    return COMMANDS[commandName] !== false;
 }
 
 function isCommandInAnyServer(commandName) {
     return !GUILD_LOCKED_COMMANDS[commandName];
+}
+
+// Whether a command/feature/preset can run in this server at all (ignoring
+// whether it is currently toggled on). Used to hide irrelevant options.
+function isCommandAvailableInServer(guildId, commandName) {
+    const lockedGuild = GUILD_LOCKED_COMMANDS[commandName];
+    return !lockedGuild || String(guildId) === String(lockedGuild);
+}
+
+function isFeatureAvailableInServer(guildId, featureName) {
+    const lockedGuild = GUILD_LOCKED_FEATURES[featureName];
+    return !lockedGuild || String(guildId) === String(lockedGuild);
+}
+
+function isSpeedrunPresetAvailableInServer(guildId, presetName) {
+    const lockedGuild = GUILD_LOCKED_SPEEDRUN_PRESETS[presetName];
+    return !lockedGuild || String(guildId) === String(lockedGuild);
 }
 
 function getServerFeature(guildId, featureName) {
@@ -124,16 +281,156 @@ function getSpeedrunPresetEnabled(guildId, presetName) {
     const lockedGuild = GUILD_LOCKED_SPEEDRUN_PRESETS[presetName];
     if (lockedGuild && String(guildId) !== String(lockedGuild)) return false;
     const config = getServerConfig(guildId);
-    const value = config.speedrunPresets?.[presetName];
-    return typeof value === "boolean" ? value : true;
+    const value = config.speedrunPresets;
+    // Both ["conecorp"] and { conecorp: true } are accepted.
+    if (Array.isArray(value)) return value.includes(presetName);
+    const flag = value?.[presetName];
+    return typeof flag === "boolean" ? flag : true;
 }
 
 function getEnabledWikiKeys(guildId) {
     const config = getServerConfig(guildId);
+    const catalogue = getServerWikis(guildId);
     if (Array.isArray(config.wikis) && config.wikis.length > 0) {
-        return config.wikis.filter(key => WIKIS[key]);
+        return config.wikis.filter(key => catalogue[key]);
     }
-    return Object.keys(WIKIS);
+    return Object.keys(catalogue);
+}
+
+// The global presets plus the ones added with /admin in this server.
+function getCustomWikis(guildId) {
+    const config = getServerConfig(guildId);
+    const custom = config.customWikis;
+    return custom && typeof custom === "object" && !Array.isArray(custom) ? custom : {};
+}
+
+function getServerWikis(guildId) {
+    const removed = new Set(getRemovedWikiKeys(guildId));
+    const all = { ...WIKIS, ...getCustomWikis(guildId) };
+    if (removed.size === 0) return all;
+    return Object.fromEntries(Object.entries(all).filter(([key]) => !removed.has(key)));
+}
+
+// Built-in presets a server removed with /admin (reversible with Reset).
+function getRemovedWikiKeys(guildId) {
+    const list = getServerConfig(guildId).removedWikis;
+    return Array.isArray(list) ? list.filter(key => typeof key === "string") : [];
+}
+
+function setRemovedWikiKeys(guildId, keys) {
+    const id = String(guildId);
+    const next = structuredClone(saved);
+    next[id] = next[id] || {};
+    if (keys.length > 0) next[id].removedWikis = keys;
+    else delete next[id].removedWikis;
+    try {
+        persist(next);
+        saved = next;
+        scheduleConfigBackup();
+        return true;
+    } catch (error) {
+        console.error("Could not save server config:", error.message);
+        return false;
+    }
+}
+
+// Removes a custom wiki, or marks a built-in preset as removed for this server.
+function removeWiki(guildId, key) {
+    if (!guildId || !key) return false;
+    const id = String(guildId);
+    if (saved[id]?.customWikis?.[key]) {
+        return removeCustomWiki(id, key);
+    }
+    if (WIKIS[key]) {
+        const removed = getRemovedWikiKeys(id);
+        if (removed.includes(key)) return false;
+        return setRemovedWikiKeys(id, [...removed, key]);
+    }
+    return false;
+}
+
+// A server that saved its own channel -> wiki map replaces the global one.
+function getServerWikiMap(guildId) {
+    const config = getServerConfig(guildId);
+    const savedMap = config.wikiMap;
+    if (savedMap && typeof savedMap === "object" && !Array.isArray(savedMap)) return savedMap;
+    return WIKI_MAP || {};
+}
+
+function getServerWiki(guildId, wikiKey) {
+    if (!wikiKey) return null;
+    return getServerWikis(guildId)[wikiKey] || null;
+}
+
+function setCustomWiki(guildId, key, wiki) {
+    if (!guildId) return false;
+    const id = String(guildId);
+    const merged = getServerConfig(id);
+    const patch = {
+        customWikis: { ...(merged.customWikis || {}), [key]: wiki }
+    };
+    if (Array.isArray(merged.wikis) && !merged.wikis.includes(key)) {
+        patch.wikis = [...merged.wikis, key];
+    }
+    return setServerOverrides(id, patch);
+}
+
+// Replaces (or clears) the server's channel -> wiki map.
+function setWikiMap(guildId, map) {
+    if (!guildId) return false;
+    const id = String(guildId);
+    const next = structuredClone(saved);
+    next[id] = next[id] || {};
+    if (Object.keys(map).length > 0) next[id].wikiMap = map;
+    else delete next[id].wikiMap;
+    try {
+        persist(next);
+        saved = next;
+        scheduleConfigBackup();
+        return true;
+    } catch (error) {
+        console.error("Could not save server config:", error.message);
+        return false;
+    }
+}
+
+function removeCustomWiki(guildId, key) {
+    if (!guildId) return false;
+    const id = String(guildId);
+    if (!saved[id]?.customWikis?.[key]) return false;
+    const next = structuredClone(saved);
+    delete next[id].customWikis[key];
+    if (Array.isArray(next[id].wikis)) next[id].wikis = next[id].wikis.filter(item => item !== key);
+    if (next[id].defaultWiki === key) delete next[id].defaultWiki;
+    try {
+        persist(next);
+        saved = next;
+        scheduleConfigBackup();
+        return true;
+    } catch (error) {
+        console.error("Could not save server config:", error.message);
+        return false;
+    }
+}
+
+function getWatcherChannel(guildId, kind) {
+    const config = getServerConfig(guildId);
+    const key = kind === "talk" ? "talkChannelId" : "deletionChannelId";
+    return config[key] || (kind === "talk" ? TALK_CHANNEL_ID : DELETION_CHANNEL_ID) || null;
+}
+
+// These features run in one server each, so their saved settings are read from
+// that server (config.js values are the defaults).
+function getUploadConfig() {
+    return { ...UPLOAD, ...(getServerConfig(UPLOAD?.guildId).upload || {}) };
+}
+
+function getTrackerConfig() {
+    return { ...TRACKER, ...(getServerConfig(TRACKER?.guildId).tracker || {}) };
+}
+
+function getEventTrackerConfig() {
+    return { ...EVENT_TRACKER, ...(getServerConfig(TRACKER?.guildId).eventTracker || {}) };
 }
 
 function isWikiEnabled(guildId, wikiKey) {
@@ -143,7 +440,16 @@ function isWikiEnabled(guildId, wikiKey) {
 
 function getDefaultWikiKey(guildId) {
     const config = getServerConfig(guildId);
-    return config.defaultWiki && WIKIS[config.defaultWiki] ? config.defaultWiki : null;
+    const catalogue = getServerWikis(guildId);
+
+    // An explicit default only counts when that wiki is enabled here.
+    if (config.defaultWiki && catalogue[config.defaultWiki] && isWikiEnabled(guildId, config.defaultWiki)) {
+        return config.defaultWiki;
+    }
+
+    // Otherwise use the default of the enabled set, or the first enabled wiki.
+    const enabled = getEnabledWikiKeys(guildId);
+    return enabled.find(key => catalogue[key]?.default) || enabled[0] || null;
 }
 
 function getServerProfile(guildId) {
@@ -194,20 +500,64 @@ async function applyServerProfile(guild, changedKeys = null) {
     });
 }
 
+// Load saved settings (or the newest backup) once when the module is first used.
+load();
+
+// Fills in profile values that Discord already has but the data file lost
+// (for example after a redeploy), so the panel knows about them again.
+function captureServerProfile(guild) {
+    const member = guild?.members?.me;
+    if (!member) return false;
+
+    const profile = getServerProfile(guild.id);
+    const patch = {};
+    if (!profile.name && member.nickname) patch.name = member.nickname;
+    if (!profile.pfp && typeof member.avatarURL === "function") {
+        const avatar = member.avatarURL({ size: 256 });
+        if (avatar) patch.pfp = avatar;
+    }
+    if (!profile.banner && typeof member.bannerURL === "function") {
+        const banner = member.bannerURL({ size: 1024 });
+        if (banner) patch.banner = banner;
+    }
+    if (Object.keys(patch).length === 0) return false;
+    return setServerOverrides(guild.id, patch);
+}
+
 module.exports = {
     getServerConfig,
     getSavedConfig,
+    isServerConfigured,
     setServerOverrides,
     resetServerOverrides,
+    createBackup,
+    startConfigBackups,
     getServerCommandEnabled,
     isCommandInAnyServer,
+    isCommandAvailableInServer,
+    isFeatureAvailableInServer,
+    isSpeedrunPresetAvailableInServer,
     getServerFeature,
     getSpeedrunPresetEnabled,
     getEnabledWikiKeys,
+    getServerWikis,
+    getServerWiki,
+    getServerWikiMap,
+    getCustomWikis,
+    getRemovedWikiKeys,
+    removeWiki,
+    setCustomWiki,
+    removeCustomWiki,
+    setWikiMap,
+    getWatcherChannel,
+    getUploadConfig,
+    getTrackerConfig,
+    getEventTrackerConfig,
     isWikiEnabled,
     getDefaultWikiKey,
     getServerProfile,
     getTrackerRoleId,
     isAdminUser,
-    applyServerProfile
+    applyServerProfile,
+    captureServerProfile
 };

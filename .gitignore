@@ -140,5 +140,9 @@ vite.config.ts.timestamp-*
 
 # Bot runtime state
 data/
-deletion-watch-state.json
-talk-watch-state.json
+monitor/*.json
+!monitor/.gitkeep
+
+# /admin settings backups (the folder itself is kept)
+backups/*
+!backups/.gitkeep

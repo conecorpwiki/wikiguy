@@ -1,0 +1,206 @@
+const crypto = require("crypto");
+const zlib = require("zlib");
+
+// A configuration code is a self-contained snapshot:
+//   WGC1.<deflated base64url JSON>.<checksum>
+// Because the settings are embedded in the code itself, changing the exporting
+// server's configuration later never changes an already exported code.
+const CODE_PREFIX = "WGC1";
+const CODE_VERSION = 2;
+const MAX_CODE_LENGTH = 20000;
+
+// Short keys keep the payload small; the code is compressed afterwards anyway.
+const SHORT_KEYS = {
+    name: "n",
+    bio: "b",
+    pfp: "p",
+    banner: "bn",
+    defaultWiki: "d",
+    wikis: "w",
+    customWikis: "cw",
+    wikiMap: "wm",
+    commands: "c",
+    features: "f",
+    speedrunPresets: "sp",
+    trackerRoleId: "tr",
+    deletionChannelId: "dc",
+    talkChannelId: "tc",
+    upload: "u",
+    tracker: "t",
+    eventTracker: "e",
+    cosmeticWiki: "ck"
+};
+const LONG_KEYS = Object.fromEntries(Object.entries(SHORT_KEYS).map(([long, short]) => [short, long]));
+
+function checksum(body) {
+    return crypto.createHash("sha256").update(body).digest("hex").slice(0, 8);
+}
+
+function compactConfig(config) {
+    const out = {};
+    for (const [key, short] of Object.entries(SHORT_KEYS)) {
+        const value = config?.[key];
+        if (value === undefined || value === null || value === "") continue;
+        if (Array.isArray(value) && value.length === 0) continue;
+        if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
+        out[short] = value;
+    }
+    return out;
+}
+
+function expandConfig(compact) {
+    const out = {};
+    for (const [short, value] of Object.entries(compact || {})) {
+        const key = LONG_KEYS[short];
+        if (key) out[key] = value;
+    }
+    return out;
+}
+
+function exportConfig(config) {
+    const payload = JSON.stringify({ v: CODE_VERSION, c: compactConfig(config) });
+    const body = zlib.brotliCompressSync(Buffer.from(payload, "utf8"), {
+        params: {
+            [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+            [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT
+        }
+    }).toString("base64url");
+    return `${CODE_PREFIX}.${body}.${checksum(body)}`;
+}
+
+function decodePayload(body) {
+    const raw = Buffer.from(body, "base64url");
+    try {
+        return JSON.parse(zlib.brotliDecompressSync(raw).toString("utf8"));
+    } catch {
+        // Older codes used zlib deflate.
+        try {
+            return JSON.parse(zlib.inflateSync(raw).toString("utf8"));
+        } catch {
+            throw new Error("The configuration code could not be read.");
+        }
+    }
+}
+
+function parseCode(code) {
+    const raw = String(code || "").trim();
+    if (!raw) throw new Error("Paste a configuration code first.");
+    if (raw.length > MAX_CODE_LENGTH) throw new Error("That configuration code is too long.");
+
+    const parts = raw.split(".");
+    if (parts.length !== 3 || parts[0] !== CODE_PREFIX) {
+        throw new Error("That is not a valid configuration code.");
+    }
+    const [, body, sum] = parts;
+    if (checksum(body) !== sum) {
+        throw new Error("The configuration code is damaged or incomplete.");
+    }
+
+    const json = decodePayload(body);
+    if (!json || typeof json !== "object" || Array.isArray(json)) {
+        throw new Error("That configuration code uses an unsupported format.");
+    }
+    if (json.v !== undefined && ![1, 2].includes(json.v)) {
+        throw new Error("That configuration code uses an unsupported format.");
+    }
+
+    // v2 uses short keys in `c`; v1 stored the full config in `config`.
+    const config = json.c !== undefined ? expandConfig(json.c) : (json.config || json);
+    if (!config || typeof config !== "object" || Array.isArray(config)) {
+        throw new Error("That configuration code uses an unsupported format.");
+    }
+    return config;
+}
+
+const KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/;
+const SETTING_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const ID_PATTERN = /^\d{17,20}$/;
+
+function isUrl(value) {
+    return typeof value === "string" && /^https?:\/\/\S+$/i.test(value);
+}
+
+function sanitizeBooleanMap(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+        if (typeof item === "boolean" && SETTING_PATTERN.test(key)) out[key] = item;
+    }
+    return out;
+}
+
+function sanitizeWiki(key, wiki) {
+    if (!KEY_PATTERN.test(key) || !wiki || typeof wiki !== "object") return null;
+    if (typeof wiki.name !== "string" || !wiki.name.trim()) return null;
+    if (!isUrl(wiki.baseUrl) || !isUrl(wiki.apiEndpoint) || !isUrl(wiki.articlePath)) return null;
+    return {
+        name: wiki.name.trim().slice(0, 100),
+        baseUrl: wiki.baseUrl.trim(),
+        apiEndpoint: wiki.apiEndpoint.trim(),
+        articlePath: wiki.articlePath.trim().endsWith("/") ? wiki.articlePath.trim() : `${wiki.articlePath.trim()}/`,
+        prefix: typeof wiki.prefix === "string" && wiki.prefix.trim() ? wiki.prefix.trim().slice(0, 31) : key,
+        game: typeof wiki.game === "string" ? wiki.game.slice(0, 50) : "Custom",
+        ...(typeof wiki.emoji === "string" && /^\d{17,20}$/.test(wiki.emoji) ? { emoji: wiki.emoji } : {})
+    };
+}
+
+// Only known settings with valid types make it into the server config.
+function sanitizeConfig(raw) {
+    const out = {};
+
+    if (typeof raw.name === "string") out.name = raw.name.slice(0, 100);
+    if (typeof raw.bio === "string") out.bio = raw.bio.slice(0, 400);
+    for (const key of ["pfp", "banner"]) {
+        if (isUrl(raw[key])) out[key] = raw[key].trim();
+    }
+    if (typeof raw.defaultWiki === "string" && KEY_PATTERN.test(raw.defaultWiki)) {
+        out.defaultWiki = raw.defaultWiki;
+    }
+    if (Array.isArray(raw.wikis)) {
+        out.wikis = [...new Set(raw.wikis.filter(key => typeof key === "string" && KEY_PATTERN.test(key)))].slice(0, 50);
+    }
+
+    if (raw.wikiMap && typeof raw.wikiMap === "object" && !Array.isArray(raw.wikiMap)) {
+        const wikiMap = {};
+        for (const [id, key] of Object.entries(raw.wikiMap).slice(0, 100)) {
+            if (/^\d{17,20}$/.test(id) && typeof key === "string" && KEY_PATTERN.test(key)) wikiMap[id] = key;
+        }
+        if (Object.keys(wikiMap).length > 0) out.wikiMap = wikiMap;
+    }
+
+    if (raw.customWikis && typeof raw.customWikis === "object" && !Array.isArray(raw.customWikis)) {
+        const customWikis = {};
+        for (const [key, wiki] of Object.entries(raw.customWikis).slice(0, 20)) {
+            const clean = sanitizeWiki(key, wiki);
+            if (clean) customWikis[key] = clean;
+        }
+        if (Object.keys(customWikis).length > 0) out.customWikis = customWikis;
+    }
+
+    for (const key of ["commands", "features"]) {
+        const map = sanitizeBooleanMap(raw[key]);
+        if (map && Object.keys(map).length > 0) out[key] = map;
+    }
+    if (Array.isArray(raw.speedrunPresets)) {
+        out.speedrunPresets = [...new Set(raw.speedrunPresets.filter(name => typeof name === "string" && SETTING_PATTERN.test(name)))].slice(0, 20);
+    } else {
+        const presets = sanitizeBooleanMap(raw.speedrunPresets);
+        if (presets && Object.keys(presets).length > 0) out.speedrunPresets = presets;
+    }
+
+    for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId"]) {
+        if (ID_PATTERN.test(String(raw[key] || ""))) out[key] = String(raw[key]);
+    }
+
+    return out;
+}
+
+function importConfig(code) {
+    const config = sanitizeConfig(parseCode(code));
+    if (Object.keys(config).length === 0) {
+        throw new Error("That configuration code contains no usable settings.");
+    }
+    return config;
+}
+
+module.exports = { exportConfig, importConfig, parseCode, sanitizeConfig };

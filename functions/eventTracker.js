@@ -9,13 +9,15 @@ const {
     PermissionFlagsBits,
     TextDisplayBuilder
 } = require("discord.js");
-const { COMMANDS, TRACKER, EVENT_TRACKER } = require("../config.js");
-const { getServerFeature, getTrackerRoleId } = require("./serverConfig.js");
+const { COMMANDS } = require("../config.js");
+const { getServerFeature, getTrackerRoleId, getEventTrackerConfig, getTrackerConfig } = require("./serverConfig.js");
+const { resolveStateFile } = require("./monitorState.js");
 
-const statePath = path.join(__dirname, "..", "tracker", "eventchecker.json");
+const statePath = resolveStateFile("eventchecker.json", [path.join("tracker", "eventchecker.json")]);
 let state = {};
 const activeChecks = new Set();
 const channelCache = new Map();
+const warnedChannels = new Set();
 const warnedGuilds = new Set();
 const guildsCache = { at: 0, value: [] };
 const scheduledEventsCache = new Map();
@@ -54,7 +56,7 @@ function retryDelayMs(response, attempt) {
 // Roblox does not expose a client-side rate limiter, so retry 429/5xx with
 // backoff (honouring Retry-After) instead of spamming the endpoint every poll.
 async function fetchWithRetry(url, label = url) {
-    const attempts = Math.max(1, Math.min(5, Number(EVENT_TRACKER?.fetchRetryAttempts) || 3));
+    const attempts = Math.max(1, Math.min(5, Number(getEventTrackerConfig().fetchRetryAttempts) || 3));
     for (let attempt = 1; attempt <= attempts; attempt++) {
         let response;
         try {
@@ -112,10 +114,10 @@ function normalizeGame(channelId, entry) {
 }
 
 function getGames() {
-    const configured = EVENT_TRACKER?.distribution;
+    const configured = getEventTrackerConfig().distribution;
     const distribution = configured && typeof configured === "object" && Object.keys(configured).length > 0
         ? configured
-        : TRACKER?.distribution;
+        : getTrackerConfig()?.distribution;
     if (!distribution || typeof distribution !== "object") return [];
 
     return Object.entries(distribution).flatMap(([channelId, universes]) => {
@@ -129,7 +131,7 @@ function getGames() {
 }
 
 function getRoleId(guildId) {
-    const candidates = [guildId ? getTrackerRoleId(guildId) : null, EVENT_TRACKER?.roleId, TRACKER?.roleId];
+    const candidates = [guildId ? getTrackerRoleId(guildId) : null, getEventTrackerConfig().roleId, getTrackerConfig()?.roleId];
     return candidates.find(id =>
         typeof id === "string" && id && !id.startsWith("DISCORD_")
     ) || null;
@@ -151,32 +153,32 @@ async function canManageServerEvents(guild) {
 }
 
 function getIntervalMs() {
-    const value = Number(EVENT_TRACKER?.intervalMs);
+    const value = Number(getEventTrackerConfig().intervalMs);
     return Number.isFinite(value) && value > 0 ? value : 5 * 60 * 1000;
 }
 
 function getMaxPages() {
-    const value = Number(EVENT_TRACKER?.maxPages);
+    const value = Number(getEventTrackerConfig().maxPages);
     return Number.isFinite(value) && value > 0 ? Math.floor(value) : 10;
 }
 
 function getEndsBefore() {
-    if (typeof EVENT_TRACKER?.endsBefore === "string" && EVENT_TRACKER.endsBefore) {
-        return EVENT_TRACKER.endsBefore;
+    if (typeof getEventTrackerConfig().endsBefore === "string" && getEventTrackerConfig().endsBefore) {
+        return getEventTrackerConfig().endsBefore;
     }
-    const days = Number(EVENT_TRACKER?.lookaheadDays);
+    const days = Number(getEventTrackerConfig().lookaheadDays);
     const lookahead = Number.isFinite(days) && days > 0 ? days : 365;
     return new Date(Date.now() + lookahead * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 function getPastEventGraceDays() {
-    const value = Number(EVENT_TRACKER?.pastEventGraceDays);
+    const value = Number(getEventTrackerConfig().pastEventGraceDays);
     return Number.isFinite(value) && value >= 0 ? value : 7;
 }
 
 function getEndsAfter() {
-    if (typeof EVENT_TRACKER?.endsAfter === "string" && EVENT_TRACKER.endsAfter) {
-        return EVENT_TRACKER.endsAfter;
+    if (typeof getEventTrackerConfig().endsAfter === "string" && getEventTrackerConfig().endsAfter) {
+        return getEventTrackerConfig().endsAfter;
     }
     return new Date(Date.now() - getPastEventGraceDays() * 24 * 60 * 60 * 1000)
         .toISOString().slice(0, 10);
@@ -194,7 +196,7 @@ async function fetchEvents(universeId) {
     const params = new URLSearchParams({
         endsBefore: getEndsBefore(),
         endsAfter: getEndsAfter(),
-        visibility: EVENT_TRACKER?.visibility || "public",
+        visibility: getEventTrackerConfig().visibility || "public",
         limit: "100"
     });
 
@@ -533,8 +535,16 @@ async function checkEventTracker(client, game) {
 
         let channel = channelCache.get(channelId);
         if (!channel) {
-            channel = await client.channels.fetch(channelId);
-            channelCache.set(channelId, channel);
+            try {
+                channel = await client.channels.fetch(channelId);
+                channelCache.set(channelId, channel);
+            } catch (error) {
+                if (!warnedChannels.has(channelId)) {
+                    warnedChannels.add(channelId);
+                    console.warn(`Event tracker: cannot access channel ${channelId} (${error.message}); skipping it.`);
+                }
+                return;
+            }
         }
 
         // Mirror scheduled events in every server where they are enabled, not
@@ -543,7 +553,7 @@ async function checkEventTracker(client, game) {
         try {
             const guilds = await getGuildsCached(client);
             for (const guild of guilds) {
-                if (TRACKER?.guildId && String(guild.id) !== String(TRACKER.guildId)) continue;
+                if (getTrackerConfig()?.guildId && String(guild.id) !== String(getTrackerConfig().guildId)) continue;
                 if (!getServerFeature(guild.id, 'discordEvents')) continue;
                 if (await canManageServerEvents(guild)) {
                     enabledGuilds.push(guild);
@@ -649,7 +659,7 @@ async function checkEventTracker(client, game) {
 }
 
 function startEventTracker(client) {
-    if (COMMANDS.tracker === false || EVENT_TRACKER?.enabled === false) return;
+    if (COMMANDS.tracker === false || getEventTrackerConfig().enabled === false) return;
     if (!isConfigured()) {
         console.warn("Event tracker is enabled, but EVENT_TRACKER/TRACKER has no event universes configured; event checks are disabled.");
         return;
@@ -664,8 +674,13 @@ function startEventTracker(client) {
             if (cycleInProgress) return;
             cycleInProgress = true;
             try {
+                // Nothing to poll for unless this server enabled the event
+                // tracker or Discord scheduled events.
+                const guildId = getTrackerConfig().guildId;
+                if (!getServerFeature(guildId, "eventTracker") && !getServerFeature(guildId, "discordEvents")) return;
+
                 const games = getGames();
-                const configuredStagger = Number(EVENT_TRACKER?.requestStaggerMs);
+                const configuredStagger = Number(getEventTrackerConfig().requestStaggerMs);
                 const stagger = Number.isFinite(configuredStagger) && configuredStagger >= 0
                     ? configuredStagger
                     : 750;
@@ -678,8 +693,14 @@ function startEventTracker(client) {
             }
         };
 
-        runCycle();
-        setInterval(runCycle, getIntervalMs());
+        // Reschedules itself so /admin interval changes apply without a restart.
+        const loop = async () => {
+            await runCycle();
+            const delay = Math.max(60 * 1000, Number(getIntervalMs()) || 5 * 60 * 1000);
+            setTimeout(loop, delay);
+        };
+
+        loop();
     });
 }
 

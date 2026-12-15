@@ -27,11 +27,12 @@ const {
     getSpeedrunPresetEnabled,
     getEnabledWikiKeys,
     getDefaultWikiKey,
+    getServerWiki,
+    getServerConfig,
     isWikiEnabled
 } = require("../functions/serverConfig.js");
 const {
     WIKIS,
-    COMMANDS,
     EMOJIS,
     NOT_FOUND_DELETE_MS,
     COSMETIC,
@@ -56,7 +57,10 @@ const {
 const responseMap = new Map();
 const botToAuthorMap = new Map();
 const SINGLE_WIKI_KEY = Object.keys(WIKIS).length === 1 ? Object.keys(WIKIS)[0] : null;
-const toggleContribScore = COMMANDS.contribs === true;
+
+function isContribScoreEnabled(guildId) {
+    return getServerCommandEnabled(guildId, 'contribs');
+}
 
 function getRequestedWikiOption(interaction) {
     try {
@@ -86,6 +90,12 @@ function nextRandomWikiKey(guildId) {
     const enabled = getEnabledWikiKeys(guildId);
     const keys = enabled.length ? enabled : Object.keys(WIKIS);
     return keys[Math.floor(Math.random() * keys.length)];
+}
+
+// /cosmetic reads the wiki configured for this server (defaults to the UTG wiki).
+function getCosmeticWikiConfig(guildId) {
+    const key = getServerConfig(guildId)?.cosmeticWiki || 'untitled-tag-game';
+    return getServerWiki(guildId, key) || getServerWiki(guildId, 'untitled-tag-game');
 }
 
 function pruneMap(map, maxSize = 1000) {
@@ -471,8 +481,8 @@ function buildUserEmbed(profile, wikiConfig) {
 async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, botMessageToEdit = null, buttonEmoji = null) {
     if (String(rawPageName).trim().toLowerCase() === "special:contributionscores") {
         return await handleContribScoresRequest(messageOrInteraction, {
-            toggleContribScore,
-            WIKIS,
+            toggleContribScore: isContribScoreEnabled(messageOrInteraction.guildId),
+            WIKIS: getServerWikis(messageOrInteraction.guildId),
             buildPageEmbed,
             botToAuthorMap,
             pruneMap,
@@ -677,7 +687,7 @@ async function handleInteraction(interaction) {
         const requestedWiki = getRequestedWikiOption(interaction);
         if (requestedWiki && !isWikiEnabled(interaction.guildId, requestedWiki)) {
             return interaction.reply({
-                content: `The **${WIKIS[requestedWiki]?.name || requestedWiki}** wiki is not enabled in this server.`,
+                content: `The **${getServerWiki(interaction.guildId, requestedWiki)?.name || requestedWiki}** wiki is not enabled in this server.`,
                 flags: MessageFlags.Ephemeral
             }).catch(() => {});
         }
@@ -694,14 +704,14 @@ async function handleInteraction(interaction) {
         if (interaction.commandName === 'cosmetic') {
             const focusedOption = interaction.options.getFocused(true);
             if (focusedOption.name !== 'name') return interaction.respond([]).catch(() => {});
-            const choices = await getOutfitChoices(focusedOption.value, WIKIS['untitled-tag-game']);
+            const choices = await getOutfitChoices(focusedOption.value, getCosmeticWikiConfig(interaction.guildId));
             return interaction.respond(choices.slice(0, 25)).catch(() => {});
         }
 
         if (interaction.commandName === 'parse' || interaction.commandName === 'wiki' || interaction.commandName === 'user') {
             const focusedOption = interaction.options.getFocused(true);
             const wikiKey = getInteractionWikiKey(interaction);
-            const wikiConfig = WIKIS[wikiKey];
+            const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
 
             if (!wikiConfig || !isWikiEnabled(interaction.guildId, wikiKey)) {
                 return interaction.respond([]).catch(() => {});
@@ -727,7 +737,7 @@ async function handleInteraction(interaction) {
     if (interaction.commandName === 'contribs') {
         try {
             const category = interaction.options.getString('category') || '7';
-            await handleContribScoresRequest(interaction, { toggleContribScore, WIKIS, buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, category });
+            await handleContribScoresRequest(interaction, { toggleContribScore: isContribScoreEnabled(interaction.guildId), WIKIS: getServerWikis(interaction.guildId), buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, category });
             return;
         } catch (err) {
             return sendInteractionError(interaction, err, 'contribs');
@@ -833,7 +843,7 @@ async function handleInteraction(interaction) {
 
             const name = interaction.options.getString('name');
             const game = interaction.options.getString('game');
-            const wikiConfig = WIKIS['untitled-tag-game'];
+            const wikiConfig = getCosmeticWikiConfig(interaction.guildId);
             const outfit = await findOutfit(name, game, wikiConfig);
             if (!outfit) {
                 return interaction.editReply({ content: `Outfit "${name}" not found.`, components: [] }).catch(() => {});
@@ -854,7 +864,7 @@ async function handleInteraction(interaction) {
         }
     } else if (interaction.commandName === 'wiki') {
         const wikiKey = getInteractionWikiKey(interaction);
-        const wikiConfig = WIKIS[wikiKey];
+        const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
 
         if (!wikiConfig) {
             await interaction.reply({ content: 'Unknown wiki selection.', ephemeral: true }).catch(() => {});
@@ -886,7 +896,7 @@ async function handleInteraction(interaction) {
         }
     } else if (interaction.commandName === 'user' || interaction.commandName === 'random') {
         const wikiKey = getInteractionWikiKey(interaction, true);
-        const wikiConfig = WIKIS[wikiKey];
+        const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
         if (!wikiConfig) {
             await interaction.reply({ content: 'Unknown wiki selection.', ephemeral: true }).catch(() => {});
             return;
@@ -907,7 +917,7 @@ async function handleInteraction(interaction) {
     } else if (interaction.commandName === 'parse') {
         const subCommand = interaction.options.getSubcommand();
         const wikiKey = getInteractionWikiKey(interaction);
-        const wikiConfig = WIKIS[wikiKey];
+        const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
 
         if (!wikiConfig) {
             await interaction.reply({ content: 'Unknown wiki selection.', ephemeral: true }).catch(() => {});

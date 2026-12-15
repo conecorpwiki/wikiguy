@@ -7,7 +7,7 @@ const {
 } = require("../config.js");
 const { fetch, assertJsonResponse } = require("../functions/utils.js");
 const { getBotUserAgent } = require("./name.js");
-const { getServerFeature, getEnabledWikiKeys, getDefaultWikiKey } = require("../functions/serverConfig.js");
+const { getServerFeature, getEnabledWikiKeys, getDefaultWikiKey, getServerWiki, getServerWikis, getUploadConfig } = require("../functions/serverConfig.js");
 
 const {
     ActionRowBuilder,
@@ -214,11 +214,12 @@ function formatUploadingContent(username, files, verb = "is uploading a file") {
 function buildUploadModal(loadingMessageId, guildId = null) {
     const enabledWikiKeys = getEnabledWikiKeys(guildId);
     const defaultWikiKey = getDefaultWikiKey(guildId);
+    const catalogue = getServerWikis(guildId);
     const wikiSelect = new StringSelectMenuBuilder()
         .setCustomId("upload:wiki")
         .setPlaceholder("Choose a wiki")
         .setRequired(true)
-        .addOptions(Object.entries(WIKIS)
+        .addOptions(Object.entries(catalogue)
             .filter(([key]) => enabledWikiKeys.includes(key))
             .map(([key, wiki]) => ({
                 label: wiki.name,
@@ -299,7 +300,7 @@ async function handleUploadModal(interaction) {
 
     try {
         const wikiKey = interaction.fields.getStringSelectValues("upload:wiki")[0];
-        const wikiConfig = WIKIS[wikiKey];
+        const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
         if (!wikiConfig) throw new UploadError("Please choose a valid wiki.");
 
         const uploadedFiles = interaction.fields.getUploadedFiles("upload:files") || new Map();
@@ -331,8 +332,8 @@ async function handleUploadModal(interaction) {
         }
 
         const totalBytes = files.reduce((sum, file) => sum + file.buffer.length, 0);
-        if (totalBytes > MAX_TOTAL_BYTES) {
-            throw new UploadError(`Those files total ${formatBytes(totalBytes)}. The upload limit is ${formatBytes(MAX_TOTAL_BYTES)}.`);
+        if (totalBytes > getMaxTotalBytes()) {
+            throw new UploadError(`Those files total ${formatBytes(totalBytes)}. The upload limit is ${formatBytes(getMaxTotalBytes())}.`);
         }
 
         files = dedupeFilenames(files);
@@ -351,7 +352,7 @@ async function handleUploadModal(interaction) {
 
         if (missingCredentials.length > 0) {
             throw new UploadError(
-                `Upload credentials are missing for ${missingCredentials.map(key => WIKIS[key]?.name || key).join(", ")}. ` +
+                `Upload credentials are missing for ${missingCredentials.map(key => getServerWiki(UPLOAD?.guildId, key)?.name || key).join(", ")}. ` +
                 "Set WIKI_BOT_USERNAME and WIKI_BOT_PASSWORD (or per-wiki overrides) in the bot environment."
             );
         }
@@ -398,7 +399,7 @@ async function handleUploadModal(interaction) {
 }
 
 async function getExistingFilePage(wikiKey, filename) {
-    const wikiConfig = WIKIS[wikiKey];
+    const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
     if (!wikiConfig) return { exists: false, content: "" };
 
     try {
@@ -1057,11 +1058,11 @@ async function downloadAttachment(attachment, customFilename) {
     }
 
     const declaredSize = Number(attachment.size);
-    if (Number.isFinite(declaredSize) && declaredSize > MAX_TOTAL_BYTES) {
-        throw new UploadError(`\`${attachment.name || "file"}\` is ${formatBytes(declaredSize)}. The per-file limit is ${formatBytes(MAX_FILE_BYTES)}.`);
+    if (Number.isFinite(declaredSize) && declaredSize > getMaxTotalBytes()) {
+        throw new UploadError(`\`${attachment.name || "file"}\` is ${formatBytes(declaredSize)}. The per-file limit is ${formatBytes(getMaxFileBytes())}.`);
     }
 
-    const buffer = await downloadToBuffer(attachment.url, MAX_FILE_BYTES, attachment.name || "file");
+    const buffer = await downloadToBuffer(attachment.url, getMaxFileBytes(), attachment.name || "file");
     const mime = normalizeMime(attachment.contentType) || inferMimeFromFilename(attachment.name);
     const effectiveFilename = customFilename || (attachment.name || filenameFromUrl(attachment.url));
 
@@ -1095,14 +1096,14 @@ async function downloadUrl(rawUrl, customFilename) {
     }
 
     const length = Number(res.headers.get("content-length"));
-    if (Number.isFinite(length) && length > MAX_FILE_BYTES) {
-        throw new UploadError(`That file is ${formatBytes(length)}. The per-file limit is ${formatBytes(MAX_FILE_BYTES)}.`);
+    if (Number.isFinite(length) && length > getMaxFileBytes()) {
+        throw new UploadError(`That file is ${formatBytes(length)}. The per-file limit is ${formatBytes(getMaxFileBytes())}.`);
     }
 
     const mime = normalizeMime(res.headers.get("content-type")) || inferMimeFromFilename(url.pathname);
     const effectiveFilename = customFilename || filenameFromUrl(url.toString(), res.headers.get("content-disposition"));
 
-    const buffer = await readResponseBuffer(res, MAX_FILE_BYTES, url.pathname);
+    const buffer = await readResponseBuffer(res, getMaxFileBytes(), url.pathname);
 
     return {
         filename: sanitizeFilename(effectiveFilename, mime),
@@ -1447,12 +1448,14 @@ async function loginToWiki(wikiKey, wikiConfig) {
     return { jar, csrfToken, createdAt: Date.now() };
 }
 
-const SESSION_TTL_MS = UPLOAD?.sessionTtlMs ?? 10 * 60 * 1000;
+function getSessionTtlMs() {
+    return getUploadConfig().sessionTtlMs ?? 10 * 60 * 1000;
+}
 const TITLEBLACKLIST_TTL_MS = 10 * 60 * 1000;
 
 async function getWikiSession(wikiKey, wikiConfig, force = false) {
     const cached = sessionCache.get(wikiKey);
-    if (!force && cached && Date.now() - cached.createdAt < SESSION_TTL_MS) {
+    if (!force && cached && Date.now() - cached.createdAt < getSessionTtlMs()) {
         return cached;
     }
     const session = await loginToWiki(wikiKey, wikiConfig);
@@ -1492,7 +1495,7 @@ function parseTitleBlacklistLines(text) {
  * wiki, cached per wiki key. Fails open (empty lists) on error.
  */
 async function fetchTitleBlacklist(wikiKey) {
-    const wikiConfig = WIKIS[wikiKey];
+    const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
     if (!wikiConfig) return { blacklist: [], whitelist: [] };
 
     const now = Date.now();
@@ -1593,7 +1596,7 @@ function getFilePageUrl(wikiConfig, filename) {
 }
 
 async function getWikiFileUrl(wikiKey, filename) {
-    const wikiConfig = WIKIS[wikiKey];
+    const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
     if (!wikiConfig) throw new UploadError(`Unknown wiki: ${wikiKey}`);
     const session = await getWikiSession(wikiKey, wikiConfig);
     const data = await apiGet(wikiConfig.apiEndpoint, {
@@ -1678,7 +1681,7 @@ async function processAndUpload(pending) {
     }
     const results = [];
     for (const wikiKey of pending.targetWikiKeys) {
-        const wikiConfig = WIKIS[wikiKey];
+        const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
         if (!wikiConfig) continue;
         for (const item of prepared) {
             if (item.error) {
@@ -1708,7 +1711,7 @@ function buildUploadResultButtonRows(results) {
     for (let index = 0; index < results.length && index < 25; index += 5) {
         const row = new ActionRowBuilder();
         for (const result of results.slice(index, index + 5)) {
-            const wikiConfig = WIKIS[result.wikiKey];
+            const wikiConfig = getServerWiki(UPLOAD?.guildId, result.wikiKey);
             const button = new ButtonBuilder()
                 .setLabel(String(result.filename).slice(0, 80))
                 .setStyle(ButtonStyle.Link)
@@ -1736,7 +1739,7 @@ async function sendUploadResults(interaction, pending, results) {
         uniqueOk.push(result);
     }
 
-    const wikiNames = pending.targetWikiKeys.map(k => WIKIS[k]?.name || k).join(", ");
+    const wikiNames = pending.targetWikiKeys.map(k => getServerWiki(UPLOAD?.guildId, k)?.name || k).join(", ");
     const header = new TextDisplayBuilder().setContent(`@${pending.username} uploaded ${uniqueOk.length} file${uniqueOk.length === 1 ? "" : "s"} to the ${wikiNames}!`);
 
     let message = null;
@@ -1765,7 +1768,7 @@ async function sendUploadResults(interaction, pending, results) {
             }).catch(() => null);
         } else if (uniqueOk.length === 1) {
             const result = uniqueOk[0];
-            const wikiConfig = WIKIS[result.wikiKey];
+            const wikiConfig = getServerWiki(UPLOAD?.guildId, result.wikiKey);
             if (wikiConfig) {
                 try {
                     // Resolve the direct file URL for the media gallery preview.
@@ -1792,7 +1795,7 @@ async function sendUploadResults(interaction, pending, results) {
                 lines.push(`-# Applied: ${pending.modifications.map(v => MODIFICATION_LABELS.get(v) || v).join(", ")}`);
             }
             for (const wikiKey of pending.targetWikiKeys) {
-                const wikiConfig = WIKIS[wikiKey];
+                const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
                 if (!wikiConfig) continue;
                 const wikiResults = results.filter(result => result.wikiKey === wikiKey);
                 const successCount = wikiResults.filter(result => result.ok).length;
@@ -1835,7 +1838,7 @@ function storePending(pending) {
     pending.timer = setTimeout(() => {
         pendingUploads.delete(pending.id);
         pending.loadingMessage?.delete().catch(() => {});
-    }, APPROVAL_TTL_MS);
+    }, getApprovalTtlMs());
     if (pending.timer.unref) pending.timer.unref();
 }
 
@@ -1851,9 +1854,17 @@ function canManagePending(interaction, pending) {
 
 // HELPERS
 
-const APPROVAL_TTL_MS = UPLOAD?.pendingTtlMs ?? 15 * 60 * 1000;
-const MAX_FILE_BYTES = UPLOAD?.maxFileBytes ?? 100 * 1024 * 1024;
-const MAX_TOTAL_BYTES = UPLOAD?.maxTotalBytes ?? 200 * 1024 * 1024;
+function getApprovalTtlMs() {
+    return getUploadConfig().pendingTtlMs ?? 15 * 60 * 1000;
+}
+
+function getMaxFileBytes() {
+    return getUploadConfig().maxFileBytes ?? 100 * 1024 * 1024;
+}
+
+function getMaxTotalBytes() {
+    return getUploadConfig().maxTotalBytes ?? 200 * 1024 * 1024;
+}
 
 function formatBytes(bytes) {
     if (!Number.isFinite(bytes) || bytes < 0) return "unknown size";

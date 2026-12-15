@@ -36,11 +36,12 @@ const path = require("path");
 const cheerio = require("cheerio");
 
 const { fetch } = require("../functions/utils.js");
+const { getServerWiki, getWatcherChannel } = require("../functions/serverConfig.js");
+const { resolveStateFile } = require("../functions/monitorState.js");
 const { getBotName } = require("./name.js");
 const { MessageFlags, ChannelType } = require("discord.js");
 const {
     WIKIS,
-    DELETION_CHANNEL_ID,
     DELETION_CHECK_INTERVAL_MS,
     DELETION_ROLE_PING,
     DELETION_WIKI,
@@ -49,7 +50,7 @@ const {
 const { getServerFeature } = require("../functions/serverConfig.js");
 
 const CATEGORY_TITLE = "Category:Candidates_for_deletion";
-const STATE_FILE = path.join(__dirname, "..", "deletion-watch-state.json");
+const STATE_FILE = resolveStateFile("deletion-watch-state.json", ["deletion-watch-state.json"]);
 const MAX_MESSAGE_LENGTH = 2000;
 const HEADER = "## New pages for deletion";
 // When DELETION_CHANNEL_ID points at a forum channel, all notifications go into a
@@ -68,9 +69,13 @@ function buildRemainingSummary(count) {
 const getBotUserAgent = () => `${getBotName()} Discord bot`;
 
 function getDefaultWiki() {
-    return WIKIS[DELETION_WIKI]
+    return getServerWiki(UPLOAD?.guildId, DELETION_WIKI)
         || Object.values(WIKIS).find(wiki => wiki.default)
         || Object.values(WIKIS)[0];
+}
+
+function getDeletionChannelId() {
+    return getWatcherChannel(UPLOAD?.guildId, "deletion");
 }
 
 // Normalizes DELETION_ROLE_PING to the "<@&id>" form. Accepts "1570491422321148044",
@@ -444,7 +449,7 @@ async function strikeDeletedCandidates(target, messages, currentMemberSet) {
 async function resolveTarget(client, state) {
     let channel;
     try {
-        channel = await client.channels.fetch(DELETION_CHANNEL_ID);
+        channel = await client.channels.fetch(getDeletionChannelId());
     } catch (err) {
         console.error("deletionWatch: failed to fetch channel:", err.message);
         return null;
@@ -581,7 +586,7 @@ async function checkForNewCandidates(client) {
 }
 
 function startDeletionWatch(client) {
-    if (!DELETION_CHANNEL_ID) {
+    if (!getDeletionChannelId()) {
         console.warn("deletionWatch: DELETION_CHANNEL_ID is not set, watcher disabled.");
         return;
     }

@@ -33,12 +33,14 @@ const { getUserProfile } = require("../functions/user.js");
 const { getBotName } = require("./name.js");
 const {
     WIKIS,
-    TALK_CHANNEL_ID,
     TALK_CHECK_INTERVAL_MS,
     TALK_WIKI,
     UPLOAD
 } = require("../config.js");
 const { getServerFeature } = require("../functions/serverConfig.js");
+
+const { getServerWiki, getWatcherChannel } = require("../functions/serverConfig.js");
+const { resolveStateFile } = require("../functions/monitorState.js");
 
 // MediaWiki convention: even namespaces are subject pages, odd ones are their
 // talk pages. User talk (3), Blog talk and User blog talk are deliberately
@@ -49,7 +51,7 @@ const FALLBACK_TALK_NAMESPACES = [1, 5, 7, 9, 11, 13, 15];
 const NAMESPACE_CACHE_MS = 60 * 60 * 1000;
 let talkNamespacesCache = { ids: null, expiresAt: 0 };
 
-const STATE_FILE = path.join(__dirname, "..", "talk-watch-state.json");
+const STATE_FILE = resolveStateFile("talk-watch-state.json", ["talk-watch-state.json"]);
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_PROCESSED_IDS = 500;
 const MAX_ATTACHMENTS = 10;
@@ -67,9 +69,13 @@ const MONTHS = [
 const getBotUserAgent = () => `${getBotName()} Discord bot`;
 
 function getDefaultWiki() {
-    return WIKIS[TALK_WIKI]
+    return getServerWiki(UPLOAD?.guildId, TALK_WIKI)
         || Object.values(WIKIS).find(wiki => wiki.default)
         || Object.values(WIKIS)[0];
+}
+
+function getTalkChannelId() {
+    return getWatcherChannel(UPLOAD?.guildId, "talk");
 }
 
 // --- STATE FILE ---
@@ -627,7 +633,7 @@ async function resolveForumPost(client, forumChannel, preferredId) {
 async function resolveTarget(client, state) {
     let channel;
     try {
-        channel = await client.channels.fetch(TALK_CHANNEL_ID);
+        channel = await client.channels.fetch(getTalkChannelId());
     } catch (err) {
         console.error("talkWatch: failed to fetch channel:", err.message);
         return null;
@@ -795,7 +801,7 @@ async function checkForNewTopics(client) {
 }
 
 function startTalkWatch(client) {
-    if (!TALK_CHANNEL_ID) {
+    if (!getTalkChannelId()) {
         console.warn("talkWatch: TALK_CHANNEL_ID is not set, watcher disabled.");
         return;
     }

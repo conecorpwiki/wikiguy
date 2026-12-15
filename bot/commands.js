@@ -1,8 +1,10 @@
-const { WIKIS, COMMANDS, COSMETIC, UPLOAD, SPEEDRUN_PRESETS } = require("../config.js");
+const { WIKIS, COSMETIC, UPLOAD, SPEEDRUN_PRESETS } = require("../config.js");
 const {
     getEnabledWikiKeys,
+    getServerWikis,
     getServerCommandEnabled,
-    getSpeedrunPresetEnabled
+    getSpeedrunPresetEnabled,
+    isServerConfigured
 } = require("../functions/serverConfig.js");
 const { uploadCommand } = require("./uploadfile.js");
 const {
@@ -282,15 +284,6 @@ const allCommands = [
         // MANAGE_SERVER (Manage Guild)
         defaultMemberPermissions: '32',
         options: []
-    },
-    {
-        name: 'config',
-        description: 'Alias for /admin: configure the bot for this server',
-        integrationTypes: [0],
-        contexts: [0],
-        // MANAGE_SERVER (Manage Guild)
-        defaultMemberPermissions: '32',
-        options: []
     }
 ];
 
@@ -320,14 +313,22 @@ const cosmeticCommand = {
     ]
 };
 
-const commands = allCommands.filter(command => COMMANDS[command.name] !== false);
+// All commands stay in the list: config.js only sets the default, and each
+// server decides with /admin what it registers.
+const commands = allCommands;
+
+// Slash command descriptions, reused by the /admin commands checkbox group.
+const COMMAND_DESCRIPTIONS = Object.fromEntries(
+    [...allCommands, cosmeticCommand, uploadCommand].map(command => [command.name, command.description])
+);
 
 // --- PER-SERVER REGISTRATION ---
 // Commands are registered per server, so a command that is disabled for a
 // server simply does not exist there. DMs get their own global registration.
 
 function getWikiChoicesFor(guildId) {
-    return getEnabledWikiKeys(guildId).map(key => ({ name: WIKIS[key].name, value: key }));
+    const catalogue = getServerWikis(guildId);
+    return getEnabledWikiKeys(guildId).map(key => ({ name: catalogue[key].name, value: key }));
 }
 
 function isSpeedrunSubcommandEnabled(guildId, subcommand) {
@@ -358,6 +359,13 @@ function scopeCommand(command, dm) {
 }
 
 function buildGuildCommands(guildId) {
+    // A server that has not been set up yet only gets the setup commands.
+    if (!isServerConfigured(guildId)) {
+        return commands
+            .filter(command => command.name === "admin")
+            .map(command => scopeCommand(structuredClone(command), false));
+    }
+
     const wikiChoices = getWikiChoicesFor(guildId);
     const list = [];
 
@@ -387,7 +395,7 @@ function buildDmCommands() {
     const list = [];
 
     for (const base of commands) {
-        if (base.name === 'admin' || base.name === 'config') continue;
+        if (base.name === 'admin') continue;
         if (!getServerCommandEnabled(null, base.name)) continue;
         const command = structuredClone(base);
         command.options = applyWikiChoices(command.options, wikiChoices);
@@ -408,6 +416,7 @@ async function syncGuildCommands(guild) {
 module.exports = {
     commands,
     cosmeticCommand,
+    COMMAND_DESCRIPTIONS,
     buildGuildCommands,
     buildDmCommands,
     syncGuildCommands,

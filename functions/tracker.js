@@ -1,13 +1,15 @@
 const fs = require("fs");
 const path = require("path");
-const { COMMANDS, TRACKER } = require("../config.js");
-const { getServerFeature, getTrackerRoleId } = require("./serverConfig.js");
+const { COMMANDS } = require("../config.js");
+const { getServerFeature, getTrackerRoleId, getTrackerConfig } = require("./serverConfig.js");
+const { resolveStateFile } = require("./monitorState.js");
 
-const statePath = path.join(__dirname, "..", "tracker", "visitchecker.json");
+const statePath = resolveStateFile("visitchecker.json", [path.join("tracker", "visitchecker.json")]);
 let lastAnnouncedVisits = {};
 let firstLaunch = false;
 const activeChecks = new Set();
 const channelCache = new Map();
+const warnedChannels = new Set();
 
 function loadState() {
     if (!fs.existsSync(statePath)) {
@@ -35,8 +37,8 @@ function isLegacyRecord(record) {
 
 function isConfigured() {
     const games = getGames();
-    return TRACKER &&
-        TRACKER.roleId && !TRACKER.roleId.startsWith("DISCORD_") &&
+    const roleId = getTrackerConfig().roleId;
+    return Boolean(roleId) && !roleId.startsWith("DISCORD_") &&
         games.length > 0 &&
         games.every(game =>
             game.channelId && !game.channelId.startsWith("DISCORD_") &&
@@ -58,20 +60,20 @@ function normalizeGame(channelId, entry) {
 }
 
 function getGames() {
-    if (TRACKER?.distribution && typeof TRACKER.distribution === "object") {
-        return Object.entries(TRACKER.distribution).flatMap(([channelId, universes]) => {
+    if (getTrackerConfig()?.distribution && typeof getTrackerConfig().distribution === "object") {
+        return Object.entries(getTrackerConfig().distribution).flatMap(([channelId, universes]) => {
             const entries = Array.isArray(universes) ? universes : [universes];
             return entries.map(entry => normalizeGame(channelId, entry));
         }).filter(game => game.universeId && game.channelId);
     }
 
     // Backward-compatible support for the original channelId/universeId format.
-    const universeIds = Array.isArray(TRACKER?.universeId)
-        ? TRACKER.universeId
-        : [TRACKER?.universeId];
-    const channelIds = Array.isArray(TRACKER?.channelId)
-        ? TRACKER.channelId
-        : [TRACKER?.channelId];
+    const universeIds = Array.isArray(getTrackerConfig()?.universeId)
+        ? getTrackerConfig().universeId
+        : [getTrackerConfig()?.universeId];
+    const channelIds = Array.isArray(getTrackerConfig()?.channelId)
+        ? getTrackerConfig().channelId
+        : [getTrackerConfig()?.channelId];
 
     return universeIds
         // A single channel can be shared by every configured universe.
@@ -109,12 +111,12 @@ function resolveGameName(gamesName, rootPlaceName) {
 }
 
 function getUpdateBatchWindowMs() {
-    const value = Number(TRACKER.updateBatchWindowMs);
+    const value = Number(getTrackerConfig().updateBatchWindowMs);
     return Number.isFinite(value) && value > 0 ? value : 5 * 60 * 1000;
 }
 
 function getUpdatePingAfterMs() {
-    const value = Number(TRACKER.updatePingAfterMs);
+    const value = Number(getTrackerConfig().updatePingAfterMs);
     return Number.isFinite(value) && value > 0 ? value : 24 * 60 * 60 * 1000;
 }
 
@@ -212,8 +214,16 @@ async function checkTracker(client, game) {
 
         let channel = channelCache.get(channelId);
         if (!channel) {
-            channel = await client.channels.fetch(channelId);
-            channelCache.set(channelId, channel);
+            try {
+                channel = await client.channels.fetch(channelId);
+                channelCache.set(channelId, channel);
+            } catch (error) {
+                if (!warnedChannels.has(channelId)) {
+                    warnedChannels.add(channelId);
+                    console.warn(`Tracker: cannot access channel ${channelId} (${error.message}); skipping it.`);
+                }
+                return;
+            }
         }
 
         // Trackers only run when this server enabled the visit tracker in /admin.
@@ -228,7 +238,7 @@ async function checkTracker(client, game) {
             hasChanges = true;
         }
         if (seedBaseline && typeof record.notificationsSuppressedUntil === "undefined") {
-            const seedFrequency = Number(gameFrequency || TRACKER.frequency || 10000);
+            const seedFrequency = Number(gameFrequency || getTrackerConfig().frequency || 10000);
             record.lastVisit = Math.floor(gameData.visits / seedFrequency) * seedFrequency;
             record.notificationsSuppressedUntil = new Date(Date.now() + getUpdatePingAfterMs()).toISOString();
             hasChanges = true;
@@ -281,7 +291,7 @@ async function checkTracker(client, game) {
             hasChanges = true;
         }
 
-        const frequency = Number(gameFrequency || TRACKER.frequency);
+        const frequency = Number(gameFrequency || getTrackerConfig().frequency);
         const notificationsSuppressedUntil = new Date(record.notificationsSuppressedUntil || 0).getTime();
         const notificationsReady = !Number.isFinite(notificationsSuppressedUntil) || Date.now() >= notificationsSuppressedUntil;
         if (notificationsReady && Number.isFinite(frequency) && frequency > 0 && gameData.visits >= record.lastVisit + frequency) {
@@ -306,16 +316,27 @@ async function checkTracker(client, game) {
 
 function startTracker(client) {
     if (COMMANDS.tracker === false) return;
-    if (!isConfigured()) {
-        console.warn("Tracker is enabled, but TRACKER in config.js is not configured; tracker checks are disabled.");
-        return;
-    }
 
     client.once("ready", () => {
         loadState();
-        const games = getGames();
-        games.forEach(game => checkTracker(client, game));
-        setInterval(() => games.forEach(game => checkTracker(client, game)), TRACKER.intervalMs);
+        let warned = false;
+
+        // Reschedules itself so /admin changes (interval, distribution) apply
+        // without a restart.
+        const loop = async () => {
+            if (!isConfigured()) {
+                if (!warned) {
+                    warned = true;
+                    console.warn("Tracker is enabled, but TRACKER is not configured; tracker checks are paused.");
+                }
+            } else if (getServerFeature(getTrackerConfig().guildId, "visitTracker")) {
+                warned = false;
+                for (const game of getGames()) await checkTracker(client, game);
+            }
+            const delay = Math.max(60 * 1000, Number(getTrackerConfig().intervalMs) || 3 * 60 * 1000);
+            setTimeout(loop, delay);
+        };
+        loop();
     });
 }
 

@@ -1,6 +1,7 @@
 const { fetch, assertJsonResponse } = require("./utils.js");
 const { ContainerBuilder, SectionBuilder, TextDisplayBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
-const { WIKIS, EMOJIS } = require("../config.js");
+const { EMOJIS } = require("../config.js");
+const { getServerWiki } = require("./serverConfig.js");
 const { getBotUserAgent } = require("../bot/name.js");
 const { getPageData } = require("./page.js");
 
@@ -353,7 +354,7 @@ async function handleSpeedrunRequest(interaction, gameKey, categoryId, levelId =
         const leaderboardSection = new SectionBuilder();
         leaderboardSection.addTextDisplayComponents([new TextDisplayBuilder().setContent(description)]);
 
-        const wikiConfig = WIKIS[GAME_WIKI_MAP[gameKey]];
+        const wikiConfig = getServerWiki(interaction.guildId, GAME_WIKI_MAP[gameKey]);
         const mapPage = await getPageData(mainTitle, wikiConfig);
         if (mapPage?.imageUrl) {
             leaderboardSection.setThumbnailAccessory(thumbnail => thumbnail.setURL(mapPage.imageUrl));

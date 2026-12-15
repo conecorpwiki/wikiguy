@@ -1,173 +1,54 @@
 // --- WIKI CONFIGURATION ---
+// @deprecated Servers are configured with /admin. This file is
+// kept only for deployment-level defaults and values that cannot be per-server
+// (built-in wiki presets, channel mapping, tracker universes, server locks).
 const BOT_NAME = "Wiki Guy";
 
 // Wiki presets. Each entry is one wiki the bot can talk to. Which presets a
 // server uses is configured per server in `editMe` below (and via /admin).
 const WIKIS = {
-    // CONECORP
-    "super-blox-64": {
-        name: "SUPER BLOX 64!",
-        game: "CONECORP",
-        baseUrl: "https://sb64.conecorp.cc",
-        apiEndpoint: "https://sb64.conecorp.cc/w/api.php",
-        articlePath: "https://sb64.conecorp.cc/",
-        prefix: "sb64",
-        emoji: "1472436401680158741"
-    },
-    "superstar-racers": {
-        name: "Superstar Racers",
-        game: "CONECORP",
-        baseUrl: "https://sr.conecorp.cc",
-        apiEndpoint: "https://sr.conecorp.cc/w/api.php",
-        articlePath: "https://sr.conecorp.cc/",
-        prefix: "sr",
-        emoji: "1472436382998728714",
+    // Wikipedia (the default wiki when a server has not chosen one)
+    "wikipedia-en": {
+        name: "English Wikipedia",
+        game: "Wikipedia",
+        baseUrl: "https://en.wikipedia.org",
+        apiEndpoint: "https://en.wikipedia.org/w/api.php",
+        articlePath: "https://en.wikipedia.org/wiki/",
+        prefix: "wikipedia",
         default: true
-    },
-    "a-blocks-journey": {
-        name: "A Block's Journey",
-        game: "CONECORP",
-        baseUrl: "https://abj.conecorp.cc",
-        apiEndpoint: "https://abj.conecorp.cc/w/api.php",
-        articlePath: "https://abj.conecorp.cc/",
-        prefix: "abj",
-        emoji: "1472436415760568460"
-    },
-
-    // untitled tag game / untitled farming game (from derik)
-    "untitled-tag-game": {
-        name: "untitled tag game",
-        game: "untitled tag game",
-        baseUrl: "https://tagging.wiki",
-        apiEndpoint: "https://tagging.wiki/w/api.php",
-        articlePath: "https://tagging.wiki/",
-        prefix: "utg",
-        emoji: "1488793151027155017"
-    },
-    "untitled-farming-game": {
-        name: "untitled farming game",
-        game: "untitled tag game",
-        baseUrl: "https://farm.miraheze.org",
-        apiEndpoint: "https://farm.miraheze.org/w/api.php",
-        articlePath: "https://farm.miraheze.org/",
-        prefix: "ufg",
-        emoji: "1538200099190997153"
-    },
-
-    // Horrific Housing (from hhbot)
-    "hh-wiki": {
-        name: "Horrific Housing",
-        game: "Horrific Housing",
-        baseUrl: "https://housing.miraheze.org",
-        apiEndpoint: "https://housing.miraheze.org/w/api.php",
-        articlePath: "https://housing.miraheze.org/wiki/",
-        prefix: "hh",
-        emoji: "1539215118397739069"
-    },
-
-    // DOORS Wiki languages (from fih)
-    "doors-en": {
-        name: "DOORS Wiki",
-        game: "DOORS",
-        baseUrl: "https://doorsgame.wiki",
-        apiEndpoint: "https://doorsgame.wiki/w/api.php",
-        articlePath: "https://doorsgame.wiki/",
-        prefix: "en",
-        emoji: "1557256172782878780"
-    },
-    "doors-zh": {
-        name: "Chinese DOORS Wiki",
-        game: "DOORS",
-        baseUrl: "https://zh.doorsgame.wiki",
-        apiEndpoint: "https://zh.doorsgame.wiki/w/api.php",
-        articlePath: "https://zh.doorsgame.wiki/",
-        prefix: "zh",
-        emoji: "1581356572523896982"
-    },
-    "doors-pt-br": {
-        name: "Portuguese DOORS Wiki",
-        game: "DOORS",
-        baseUrl: "https://pt-br.doorsgame.wiki",
-        apiEndpoint: "https://pt-br.doorsgame.wiki/w/api.php",
-        articlePath: "https://pt-br.doorsgame.wiki/",
-        prefix: "pt-br",
-        emoji: "1581356569222717591"
-    },
-    "doors-fr": {
-        name: "French DOORS Wiki",
-        game: "DOORS",
-        baseUrl: "https://fr.doorsgame.wiki",
-        apiEndpoint: "https://fr.doorsgame.wiki/w/api.php",
-        articlePath: "https://fr.doorsgame.wiki/",
-        prefix: "fr"
-    },
-    "doors-pl": {
-        name: "Polish DOORS Wiki",
-        game: "DOORS",
-        baseUrl: "https://pl.doorsgame.wiki",
-        apiEndpoint: "https://pl.doorsgame.wiki/w/api.php",
-        articlePath: "https://pl.doorsgame.wiki/",
-        prefix: "pl"
-    },
-    "doors-de": {
-        name: "German DOORS Wiki",
-        game: "DOORS",
-        baseUrl: "https://de.doorsgame.wiki",
-        apiEndpoint: "https://de.doorsgame.wiki/w/api.php",
-        articlePath: "https://de.doorsgame.wiki/",
-        prefix: "de"
-    },
-    "doors-ru": {
-        name: "Russian DOORS Wiki",
-        game: "DOORS",
-        baseUrl: "https://ru.doorsgame.wiki",
-        apiEndpoint: "https://ru.doorsgame.wiki/w/api.php",
-        articlePath: "https://ru.doorsgame.wiki/",
-        prefix: "ru"
     }
 };
 
 // Map a channel or category ID to a wiki.
 const WIKI_MAP = {
-    "1286781988669231166": "super-blox-64",
-    "1389381096436793484": "superstar-racers",
-    "1454904248943771748": "a-blocks-journey",
-    "1335895166292332585": "untitled-farming-game",
-    "1018420502286581815": "doors-en",
-    "1581110918295720158": "doors-zh",
-    "1581111152950124615": "doors-pt-br",
-    "1581111306998784040": "doors-fr",
-    "1581111429992423604": "doors-pl",
-    "1581111522585874562": "doors-de",
-    "1581347560524619937": "doors-ru"
+    "ID": "wiki-key"
 };
 
 // Enable or disable slash commands globally. Disabled commands are not
 // registered with Discord. Servers can turn individual commands off/on with
 // `editMe` below or with /admin.
 const COMMANDS = {
-    speedrun: true,
-    contribs: true,
+    speedrun: false,
+    contribs: false,
     wiki: true,
-    parse: true,
-    user: true,
-    random: true,
-    cosmetic: true,
+    parse: false,
+    user: false,
+    random: false,
+    cosmetic: false,
     admin: true,
-    config: true,
-    upload: true
+    upload: false
 };
 
 // Background features. Servers can override these with `editMe` or /admin.
-// The Roblox trackers are off by default.
+// Only inline text is on by default; everything else is enabled per server.
 const FEATURES = {
     inlineText: true,
     visitTracker: false,
     eventTracker: false,
     discordEvents: false,
-    deletionWatch: true,
-    talkWatch: true,
-    uploads: true
+    deletionWatch: false,
+    talkWatch: false,
+    uploads: false
 };
 
 // /speedrun presets. Each preset groups the speedrun subcommands it covers.
@@ -182,8 +63,19 @@ const SPEEDRUN_PRESETS = {
     }
 };
 
-// Users allowed to use /admin and /config (in addition to MANAGE_SERVER).
+// Users allowed to use /admin (in addition to MANAGE_SERVER).
 const ADMIN_USER_IDS = ["538674236127182866"];
+
+// Settings saved by /admin live in data/server-config.json. A copy is written
+// to backups/ on startup and every `intervalMs`, keeping `retention` files.
+// The newest readable backup is restored automatically if the data file is
+// missing or corrupt.
+const CONFIG_BACKUP = {
+    intervalMs: 12 * 60 * 60 * 1000, // 12 hours
+    // After /admin edits, back up once the server has been idle this long.
+    debounceMs: 2 * 60 * 1000,
+    retention: 30
+};
 
 // --- PER-SERVER CONFIGURATION ---
 // Keyed by Discord server (guild) ID. `default` applies to every server.
@@ -194,10 +86,14 @@ const ADMIN_USER_IDS = ["538674236127182866"];
 //   name, pfp, bio, banner  - the bot's server profile (applied with editMe)
 //   defaultWiki            - wiki preset used when nothing else says otherwise
 //   wikis                  - wiki presets enabled in this server (null = all)
+//   customWikis            - extra wiki presets for this server (added by /admin)
+//   wikiMap                - channel/category ID -> wiki key (replaces WIKI_MAP)
 //   commands               - { commandName: true/false }
 //   features               - { featureName: true/false }
-//   speedrunPresets        - { presetName: true/false }
+//   speedrunPresets        - ["conecorp"] (a { presetName: true/false } map also works)
 //   trackerRoleId          - role pinged by the Roblox tracker in this server
+//   deletionChannelId      - deletion watcher channel (falls back to config.js)
+//   talkChannelId          - talk page watcher channel (falls back to config.js)
 const editMe = {
     default: {
         name: "",
@@ -206,17 +102,13 @@ const editMe = {
         banner: "",
         defaultWiki: null,
         wikis: null,
+        customWikis: {},
         commands: {},
-        features: {
-            visitTracker: false,
-            eventTracker: false,
-            discordEvents: false
-        },
-        speedrunPresets: {
-            conecorp: true,
-            "untitled-tag-game": false
-        },
-        trackerRoleId: null
+        features: {},
+        speedrunPresets: ["conecorp"],
+        trackerRoleId: null,
+        deletionChannelId: null,
+        talkChannelId: null
     },
 
     // DOORS Wiki server (/upload, deletion watcher, talk watcher)
@@ -229,11 +121,6 @@ const editMe = {
         ],
         commands: {
             upload: true
-        },
-        features: {
-            uploads: true,
-            deletionWatch: true,
-            talkWatch: true
         }
     },
 
@@ -245,15 +132,7 @@ const editMe = {
         commands: {
             cosmetic: true
         },
-        features: {
-            visitTracker: false,
-            eventTracker: false,
-            discordEvents: false
-        },
-        speedrunPresets: {
-            conecorp: true,
-            "untitled-tag-game": true
-        },
+        speedrunPresets: ["untitled-tag-game"],
         trackerRoleId: "1360880411114209340"
     }
 };
@@ -335,43 +214,8 @@ const EMOJIS = {
 
 const WEB_SERVER = true;
 
-const STATUS_INTERVAL_MS = 5 * 60 * 1000;
 const PAGE_CACHE_MS = 30 * 60 * 1000;
 const NOT_FOUND_DELETE_MS = 5000;
-
-// --- DISCORD STATUSES ---
-const STATUS_OPTIONS = [
-    { type: 4, text: "just send [[a page]] or {{:a page}}!" },
-    { type: 4, text: "use [[sb64:page]] for SUPER BLOX 64! embedding" },
-    { type: 4, text: "use [[sr:Page]] for Superstar Racers embedding" },
-    { type: 4, text: "use [[abj:Page]] for A Block's Journey embedding" },
-    { type: 4, text: "use [[utg:Page]] for untitled tag game embedding" },
-    { type: 4, text: "use [[ufg:Page]] for untitled farming game embedding" },
-    { type: 4, text: "use [[hh:Page]] for Horrific Housing embedding" },
-    { type: 4, text: "use [[en:Page]] for DOORS Wiki embedding" },
-    { type: 4, text: "abj.conecorp.cc" },
-    { type: 4, text: "sr.conecorp.cc" },
-    { type: 4, text: "sb64.conecorp.cc" },
-    { type: 4, text: "tagging.wiki" },
-    { type: 4, text: "farm.miraheze.org" },
-    { type: 4, text: "housing.miraheze.org" },
-    { type: 4, text: "doorsgame.wiki" },
-    { type: 0, text: "SUPER BLOX 64!" },
-    { type: 0, text: "Superstar Racers" },
-    { type: 0, text: "A Block's Journey" },
-    { type: 0, text: "untitled tag game" },
-    { type: 0, text: "Horrific Housing" },
-    { type: 0, text: "DOORS" },
-    { type: 5, text: "SUPER BLOX 64!" },
-    { type: 5, text: "Superstar Racers" },
-    { type: 5, text: "A Block's Journey" },
-    { type: 5, text: "untitled tag game" },
-    { type: 5, text: "DOORS" },
-    { type: 3, text: "A Block's Journey teaser trailer" },
-    { type: 4, text: "don't use fandom!" },
-    { type: 4, text: "edit your message and my embed will too!" },
-    { type: 4, text: "react with :wastebasket: on my messages & i'll delete!" }
-];
 
 module.exports = {
     BOT_NAME,
@@ -381,6 +225,7 @@ module.exports = {
     FEATURES,
     SPEEDRUN_PRESETS,
     ADMIN_USER_IDS,
+    CONFIG_BACKUP,
     editMe,
     UPLOAD,
     COSMETIC,
@@ -396,8 +241,6 @@ module.exports = {
     INLINE_TEXT,
     EMOJIS,
     WEB_SERVER,
-    STATUS_INTERVAL_MS,
     PAGE_CACHE_MS,
-    NOT_FOUND_DELETE_MS,
-    STATUS_OPTIONS
+    NOT_FOUND_DELETE_MS
 };

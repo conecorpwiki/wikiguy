@@ -1,6 +1,6 @@
 require("dotenv").config();
 
-const { setRandomStatus } = require("./bot/presence.js");
+const { setDefaultStatus } = require("./bot/presence.js");
 const { buildDmCommands, syncGuildCommands } = require("./bot/commands.js");
 const {
     handleInteraction,
@@ -18,31 +18,39 @@ const { startEventTracker } = require("./functions/eventTracker.js");
 const {
     getServerFeature,
     getDefaultWikiKey,
-    applyServerProfile
+    getServerWikis,
+    getServerWikiMap,
+    isWikiEnabled,
+    applyServerProfile,
+    captureServerProfile,
+    startConfigBackups
 } = require("./functions/serverConfig.js");
 
 const {
     Client,
     GatewayIntentBits,
+    MessageFlags,
     Partials
 } = require("discord.js");
 
 const {
-    WIKIS,
-    WIKI_MAP,
-    INLINE_TEXT,
-    STATUS_INTERVAL_MS
+    INLINE_TEXT
 } = require("./config.js");
 const { setDiscordBotName } = require("./bot/name.js");
 
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 
 // -------------------- UTILITIES --------------------
-const PREFIX_WIKI_MAP = Object.keys(WIKIS).reduce((acc, key) => {
-    const prefix = WIKIS[key].prefix;
-    if (prefix) acc[prefix] = key;
-    return acc;
-}, {});
+// Wiki presets and prefixes are resolved per server, because /admin can add
+// custom wiki presets to a single server.
+function getServerWikisAndPrefixes(guildId) {
+    const wikis = getServerWikis(guildId);
+    const prefixMap = {};
+    for (const [key, wiki] of Object.entries(wikis)) {
+        if (wiki?.prefix) prefixMap[String(wiki.prefix).toLowerCase()] = key;
+    }
+    return { wikis, prefixMap };
+}
 
 // -------------------- CLIENT SETUP --------------------
 const client = new Client({
@@ -60,11 +68,11 @@ const client = new Client({
 client.once("ready", async () => {
     console.log(`Logged in as ${client.user.tag}`);
     setDiscordBotName(client.user.username);
-    setRandomStatus(client);
-    setInterval(() => { setRandomStatus(client); }, STATUS_INTERVAL_MS);
+    setDefaultStatus(client);
 
     startDeletionWatch(client);
     startTalkWatch(client);
+    startConfigBackups();
 
     try {
         console.log("Registering slash commands...");
@@ -81,9 +89,10 @@ client.once("ready", async () => {
         console.error("Failed to register commands:", err);
     }
 
-    // Apply the per-server profile (nickname, avatar, banner, bio) from
-    // config.js / data/server-config.json.
+    // Capture whatever Discord still has (after a redeploy that lost data),
+    // then apply the per-server profile from config.js / data/server-config.json.
     for (const guild of client.guilds.cache.values()) {
+        captureServerProfile(guild);
         applyServerProfile(guild).catch(err =>
             console.warn(`Failed to apply server profile in ${guild.name}:`, err.message)
         );
@@ -125,18 +134,20 @@ function getWikiAndPageFromMatch(match, channel) {
     ].filter(Boolean).map(String);
     // Keep message handling alive if an older/misconfigured deployment has
     // no WIKI_MAP export yet. The default wiki still handles the message.
-    const wikiMap = WIKI_MAP || {};
+    const wikiMap = getServerWikiMap(channel?.guildId);
+    const { wikis: serverWikis, prefixMap } = getServerWikisAndPrefixes(channel?.guildId);
     const configuredId = channelAndCategoryIds.find(id => wikiMap[id]);
-    const defaultWikiKey = wikiMap[configuredId]
+    const mappedWikiKey = configuredId ? wikiMap[configuredId] : null;
+    // A channel mapping only counts when its wiki is enabled in this server.
+    const defaultWikiKey = (mappedWikiKey && isWikiEnabled(channel?.guildId, mappedWikiKey) ? mappedWikiKey : null)
         || getDefaultWikiKey(channel?.guildId)
-        || Object.keys(WIKIS).find(key => WIKIS[key].default)
-        || Object.keys(WIKIS)[0];
-    const defaultWikiConfig = WIKIS[defaultWikiKey];
+        || Object.keys(serverWikis)[0];
+    const defaultWikiConfig = serverWikis[defaultWikiKey];
 
     let wikiConfig = null;
     if (prefix) {
         // Explicit prefixes override the wiki configured for this channel.
-        wikiConfig = WIKIS[PREFIX_WIKI_MAP[prefix.toLowerCase()]];
+        wikiConfig = serverWikis[prefixMap[prefix.toLowerCase()]];
         // Unknown prefixes may be MediaWiki interwiki prefixes. Keep the
         // original prefix in the page name until handleUserRequest confirms
         // it through the source wiki's interwiki map. This also preserves
@@ -304,7 +315,20 @@ client.on("messageReactionAdd", async (reaction, user) => {
     }
 });
 
-client.on("interactionCreate", handleInteraction);
+client.on("interactionCreate", interaction => {
+    handleInteraction(interaction).catch(error => {
+        console.error("Error handling interaction:", error);
+        const payload = {
+            content: "An error occurred while processing this interaction.",
+            flags: MessageFlags.Ephemeral
+        };
+        if (interaction.deferred || interaction.replied) {
+            interaction.followUp(payload).catch(() => {});
+        } else {
+            interaction.reply(payload).catch(() => {});
+        }
+    });
+});
 
 // The trackers share this client and register their own ready/interval handlers.
 startTracker(client);

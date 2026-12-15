@@ -46,17 +46,17 @@
 
 ## Configuration
 
-Most bot behavior is configured in [`config.js`](config.js). Restart the bot after making changes.
+`config.js` is deprecated: each server is configured with `/admin`. The file is kept only for deployment-level defaults. A server that has never been set up only sees `/admin` until it saves its first setting (for example by enabling a wiki).
 
 | Setting | Description |
 | --- | --- |
 | `BOT_NAME` | Optional display name. If empty or omitted, the bot’s Discord name is used. |
 | `WIKIS` | Defines the supported wikis. Each entry contains the wiki name, MediaWiki API endpoint, article URL, message prefix, optional emoji, and optionally `default: true`. |
-| `WIKI_MAP` | Optional map of Discord channel or category IDs to wiki keys. Without a channel/category match, the wiki marked `default: true` is used. If none is marked, the first wiki is used. |
-| `COMMANDS` | Enables or disables slash commands globally. Set a command to `false` to prevent registration. Available commands are `speedrun`, `contribs`, `wiki`, `parse`, `user`, `random`, `cosmetic`, `admin`, `config`, and `upload`. `/upload` is registered only in `UPLOAD.guildId` and `/cosmetic` only in `COSMETIC.guildId`. |
+| `WIKI_MAP` | Optional map of Discord channel or category IDs to wiki keys. Without a channel/category match, the wiki marked `default: true` is used. If none is marked, the first wiki is used. A server can replace its map with the **Wiki map** editor in `/admin`. |
+| `COMMANDS` | Enables or disables slash commands globally. Set a command to `false` to prevent registration. Available commands are `speedrun`, `contribs`, `wiki`, `parse`, `user`, `random`, `cosmetic`, `admin`, and `upload`. `/upload` is registered only in `UPLOAD.guildId` and `/cosmetic` only in `COSMETIC.guildId`. |
 | `FEATURES` | Defaults for background features: `inlineText`, `visitTracker`, `eventTracker`, `discordEvents`, `deletionWatch`, `talkWatch`, and `uploads`. Servers override them with `editMe` or `/admin`. The Roblox trackers default to `false`. |
 | `SPEEDRUN_PRESETS` | Groups the `/speedrun` subcommands into presets (`CONECORP` = `sb64`/`sr`/`abj`, `untitled tag game` = `utg`/`ufg`). Servers can enable or disable each preset. |
-| `ADMIN_USER_IDS` | User IDs allowed to use `/admin` and `/config` in addition to members with **Manage Server**. |
+| `ADMIN_USER_IDS` | User IDs allowed to use `/admin` in addition to members with **Manage Server**. |
 | `editMe` | Per-server configuration keyed by server ID (`default` applies everywhere): `name`, `pfp`, `bio`, `banner`, `defaultWiki`, `wikis`, `commands`, `features`, `speedrunPresets`, `trackerRoleId`. Anything saved with `/admin` overrides it. |
 | `UPLOAD` | Configures `/upload` (`guildId`, approval expiry, per-file and total size limits, MediaWiki session reuse). |
 | `COSMETIC` | Configures `/cosmetic` (`guildId`). |
@@ -72,8 +72,6 @@ Most bot behavior is configured in [`config.js`](config.js). Restart the bot aft
 | `INLINE_TEXT` | Enables parsing inline wiki syntax such as `[[Page]]` and `{{Template}}`. Set it to `false` to disable those message triggers while keeping slash commands available. |
 | `EMOJIS` | Optional feature emojis: `speedrun` is used on speedrun buttons and `contribs` is used in contribution score leaderboards. Leave either value empty or unset to omit that emoji. |
 | `WEB_SERVER` | Starts the small status web server when `true`. Set it to `false` to disable the server; `PORT` is then not required. |
-| `STATUS_OPTIONS` | Customizes the bot’s rotating Discord status messages and activity types. |
-| `STATUS_INTERVAL_MS` | Controls how often the bot rotates its status. The default is five minutes. |
 | `PAGE_CACHE_MS` | Controls how long page lookups stay cached in memory. The default is 30 minutes. |
 | `NOT_FOUND_DELETE_MS` | Controls how long "not found" messages stay visible before being deleted. This applies to both single and multiple page links. The default is 5 seconds. |
 
@@ -85,17 +83,38 @@ When adding a wiki, add its configuration to `WIKIS` and update `WIKI_MAP` or th
 
 ## Per-server configuration (`/admin`)
 
-`/admin` (and its alias `/config`) opens an ephemeral Components V2 panel for the server. Members need the **Manage Server** permission and must be listed in `ADMIN_USER_IDS`.
+`/admin` opens an ephemeral Components V2 panel for the server. Members need the **Manage Server** permission and must be listed in `ADMIN_USER_IDS`.
 
 The panel shows the server’s current nickname, bio, profile picture, banner, enabled wikis, default wiki, command toggles, feature toggles and speedrun presets, with dedicated buttons to edit each one:
 
-- **Profile picture / Bio / Banner** — modals. Upload an image file (File Upload component) or paste an image URL. The values are written to the bot’s per-server profile with `guild.members.editMe()` (nickname, server avatar, banner and bio), so they only affect that server. Empty values remove the field.
+- **Profile** — one modal for nickname, bio, profile picture and banner (images use the File Upload component). The values are written to the bot’s per-server profile with `guild.members.editMe()`, so they only affect that server. Empty nickname/bio removes them; uploaded images replace the current ones.
 - **Commands** — checkbox group with one checkbox per command.
 - **Customise features** — checkbox group with one checkbox per background feature (`inlineText`, `visitTracker`, `eventTracker`, `discordEvents`, `deletionWatch`, `talkWatch`, `uploads`).
 - **Speedrun presets** — checkbox group for `CONECORP` and `untitled tag game`.
+- **Watcher** — the deletion-watcher and talk-watcher channel IDs (empty falls back to `config.js`).
+- **Upload** — upload limits and expiry (`UPLOAD` equivalent), shown in the upload server.
+- **Tracker** — Roblox visit tracker: ping role, milestone interval, ping-after and batch window, and the channel/universe distribution.
+- **Event tracker** — visibility, look-ahead, grace period, check interval and max pages.
+- **Add wiki / Remove wiki** — adds or removes a custom wiki preset for this server (key, name, base URL, API endpoint, article path). Custom wikis appear in the wiki selectors and in the `wiki` option of the commands.
+- **Wiki map** — a multiline editor for the channel/category → wiki map, kept in the `"ID": "WIKI ID",` format. Invalid syntax or unknown wiki keys are rejected with an ephemeral error.
 - **Wiki selectors** — multi-select for the enabled wiki presets and a single-select for the default one.
 
+Server-locked features only show their buttons and checkbox options in the server where they can run: upload and the watchers in `UPLOAD.guildId`, the trackers and Discord events in `TRACKER.guildId`, and `/cosmetic` plus the untitled tag game preset in `COSMETIC.guildId`.
+
+Every panel action is acknowledged immediately, so Discord never shows “Bot didn’t respond in time” while a save, profile update or command re-registration is running.
+
 Settings are stored in `data/server-config.json` (gitignored). Precedence is: values saved with `/admin` → `editMe[serverId]` → `editMe.default` → global settings in `config.js`.
+
+Writes are atomic (temp file + rename), so a crash can’t leave a half-written file. On startup and every 12 hours (`CONFIG_BACKUP.intervalMs`) the file is copied into `backups/`, keeping the newest `CONFIG_BACKUP.retention` copies (30 by default). If `data/server-config.json` is missing or corrupt, the newest readable backup is restored automatically. If a save fails, `/admin` replies with an ephemeral error asking you to try again later instead of silently dropping the change.
+
+### Setting up a new server
+
+A newly added server is not set up yet: only `/admin` is registered there. Run `/admin`, enable at least one wiki (or add one with **Add wiki**) and save; the rest of the commands are then registered for that server.
+
+### Exporting and importing
+
+- **Export config** shows a `WGC1.…` code that embeds a snapshot of the server’s current configuration. The code is self-contained, so it never changes even after the server’s settings are changed later.
+- **Import config** opens a modal for such a code and applies it to the current server. Damaged, incomplete or unsupported codes are rejected with an ephemeral error, and the import is sanitized to known settings with valid types. Codes can be shared between servers and deployments.
 
 Commands are registered per server rather than globally: a command, wiki preset or speedrun preset that is disabled for a server is simply not registered there. The global registration only holds DM/private-channel copies. Registration is refreshed when the panel changes commands, wiki presets or speedrun presets, and when the bot joins a new server.
 
