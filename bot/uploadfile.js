@@ -1435,12 +1435,18 @@ class CookieJar {
 
 function getCredentials(wikiKey) {
     const suffix = String(wikiKey || "").toUpperCase().replace(/[^A-Z0-9]/g, "_");
+    // Credentials can be shared for the whole upload server with its ID as suffix.
+    const guildSuffix = String(UPLOAD?.guildId || "").replace(/[^A-Z0-9]/g, "_");
     // Custom wikis must have their own credential pair; the global one is only
     // for the deployment's built-in wikis.
     const isCustom = Boolean(getCustomWikis(UPLOAD?.guildId)?.[wikiKey]);
+    const pick = (name, globalName, allowGlobal) => process.env[`${name}_${suffix}`]
+        || (guildSuffix ? process.env[`${name}_${guildSuffix}`] : undefined)
+        || (allowGlobal ? process.env[globalName] : undefined)
+        || "";
     return {
-        username: process.env[`WIKI_BOT_USERNAME_${suffix}`] || (isCustom ? "" : process.env.WIKI_BOT_USERNAME) || "",
-        password: process.env[`WIKI_BOT_PASSWORD_${suffix}`] || (isCustom ? "" : process.env.WIKI_BOT_PASSWORD) || ""
+        username: pick("WIKI_BOT_USERNAME", "WIKI_BOT_USERNAME", !isCustom),
+        password: pick("WIKI_BOT_PASSWORD", "WIKI_BOT_PASSWORD", !isCustom)
     };
 }
 

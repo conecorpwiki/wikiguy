@@ -56,7 +56,7 @@
 | `COMMANDS` | Enables or disables slash commands globally. Set a command to `false` to prevent registration. Available commands are `speedrun`, `contribs`, `wiki`, `parse`, `user`, `random`, `cosmetic`, `admin`, and `upload`. `/upload` is registered only in `UPLOAD.guildId` and `/cosmetic` only in `COSMETIC.guildId`. |
 | `FEATURES` | Defaults for background features: `inlineText`, `visitTracker`, `eventTracker`, `discordEvents`, `deletionWatch`, `talkWatch`, and `uploads`. Servers override them with `editMe` or `/admin`. The Roblox trackers default to `false`. |
 | `SPEEDRUN_PRESETS` | Groups the `/speedrun` subcommands into presets (`CONECORP` = `sb64`/`sr`/`abj`, `untitled tag game` = `utg`/`ufg`). Servers can enable or disable each preset. |
-| `ADMIN_USER_IDS` | User IDs allowed to use `/admin` in addition to members with **Manage Server**. |
+| `ADMIN_USER_IDS` | User IDs allowed to use `/admin` even without the **Manage Server** permission. |
 | `editMe` | Per-server configuration keyed by server ID (`default` applies everywhere): `name`, `pfp`, `bio`, `banner`, `defaultWiki`, `wikis`, `commands`, `features`, `speedrunPresets`, `trackerRoleId`. Anything saved with `/admin` overrides it. |
 | `UPLOAD` | Configures `/upload` (`guildId`, approval expiry, per-file and total size limits, MediaWiki session reuse). |
 | `COSMETIC` | Configures `/cosmetic` (`guildId`). |
@@ -83,7 +83,7 @@ When adding a wiki, add its configuration to `WIKIS` and update `WIKI_MAP` or th
 
 ## Per-server configuration (`/admin`)
 
-`/admin` opens an ephemeral Components V2 panel for the server. Members need the **Manage Server** permission and must be listed in `ADMIN_USER_IDS`.
+`/admin` opens an ephemeral Components V2 panel for the server. It can be used by the user IDs listed in `ADMIN_USER_IDS`.
 
 The panel shows the server’s current nickname, bio, profile picture, banner, enabled wikis, default wiki, command toggles, feature toggles and speedrun presets, with dedicated buttons to edit each one:
 

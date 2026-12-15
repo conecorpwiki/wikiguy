@@ -50,7 +50,7 @@ const SPEEDRUN_PRESETS = {
     "untitled-tag-game": { label: "untitled tag game", subcommands: ["utg", "ufg"] }
 };
 
-// Users allowed to use /admin (in addition to MANAGE_SERVER).
+// User IDs allowed to use /admin even without Manage Server.
 const ADMIN_USER_IDS = ["538674236127182866"];
 
 // /admin settings are stored in data/server-config.json and backed up to

@@ -78,6 +78,8 @@ const isHttpUrl = value => typeof value === "string" && /^https?:\/\/\S+$/i.test
 // Shown in the wiki map editor when there is nothing to edit yet. It is
 // ignored when submitted unchanged.
 const PLACEHOLDER_WIKI_MAP = { "000000000000000000": "wiki-key" };
+// Shown inside the event tracker's Advanced layout so the distribution shape is clear.
+const PLACEHOLDER_DISTRIBUTION = { channelId: ["universeId"] };
 
 // setTimeout cannot handle delays above 2^31-1 ms.
 const MAX_INTERVAL_MINUTES = Math.floor((2 ** 31 - 1) / 60000);
@@ -132,10 +134,10 @@ function getAvailableSpeedrunPresets(guildId) {
 }
 
 function hasAdminAccess(interaction) {
+    // Same rule as the /admin command: Manage Server or the allowlist.
     return Boolean(
         interaction.inGuild?.() &&
-        interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild) &&
-        isAdminUser(interaction.user.id)
+        (interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild) || isAdminUser(interaction.user.id))
     );
 }
 
@@ -292,13 +294,9 @@ async function handleAdminCommand(interaction) {
             flags: MessageFlags.Ephemeral
         }).catch(() => {});
     }
-    if (!interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild)) {
-        return interaction.reply({
-            content: "You do not have permission to use this command. You need the **Manage Server** permission.",
-            flags: MessageFlags.Ephemeral
-        }).catch(() => {});
-    }
-    if (!isAdminUser(interaction.user.id)) {
+    // Either Manage Server or the ADMIN_USER_IDS allowlist grants access.
+    const canManage = interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild);
+    if (!canManage && !isAdminUser(interaction.user.id)) {
         return interaction.reply({
             content: "You do not have permission to use this command.",
             flags: MessageFlags.Ephemeral
@@ -432,7 +430,7 @@ function formatEventAdvanced(guildId) {
     };
     const distribution = saved.distribution && Object.keys(saved.distribution).length > 0
         ? saved.distribution
-        : {};
+        : PLACEHOLDER_DISTRIBUTION;
 
     return [
         `lookaheadDays: ${pick("lookaheadDays", "000")},`,
@@ -557,6 +555,17 @@ function minutesValue(ms) {
     return String(Number.isFinite(value) ? Number(value.toFixed(2)) : 0);
 }
 
+function formatDistributionUniverses(distribution) {
+    const ids = new Set();
+    for (const universes of Object.values(distribution || {})) {
+        for (const entry of (Array.isArray(universes) ? universes : [universes])) {
+            const id = entry && typeof entry === "object" ? entry.universeId : entry;
+            if (id) ids.add(String(id));
+        }
+    }
+    return [...ids].join(", ");
+}
+
 function checkboxGroup({ id, options }) {
     return new CheckboxGroupBuilder()
         .setCustomId(id)
@@ -650,11 +659,21 @@ function buildModal(type, guild) {
         );
     } else if (type === "watchers") {
         const watcherLabels = [
-            new LabelBuilder().setLabel("Deletion watcher channel ID").setTextInputComponent(
-                textInput({ id: "deletionChannelId", value: getWatcherChannel(guild.id, "deletion") || "" })
+            new LabelBuilder().setLabel("Deletion watcher channel").setChannelSelectMenuComponent(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId("deletionChannel")
+                    .setMinValues(0)
+                    .setMaxValues(1)
+                    .setRequired(false)
+                    .setDefaultChannels(...(getWatcherChannel(guild.id, "deletion") ? [getWatcherChannel(guild.id, "deletion")] : []))
             ),
-            new LabelBuilder().setLabel("Talk page watcher channel ID").setTextInputComponent(
-                textInput({ id: "talkChannelId", value: getWatcherChannel(guild.id, "talk") || "" })
+            new LabelBuilder().setLabel("Talk page watcher channel").setChannelSelectMenuComponent(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId("talkChannel")
+                    .setMinValues(0)
+                    .setMaxValues(1)
+                    .setRequired(false)
+                    .setDefaultChannels(...(getWatcherChannel(guild.id, "talk") ? [getWatcherChannel(guild.id, "talk")] : []))
             ),
             new LabelBuilder().setLabel("Deletion check interval (minutes)").setTextInputComponent(
                 textInput({ id: "deletionIntervalMinutes", value: minutesValue(getWatcherInterval(guild.id, "deletion")) })
@@ -725,8 +744,8 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("Ping again after (hours)").setTextInputComponent(
                 textInput({ id: "pingAfterHours", value: String(Math.round((tracker.updatePingAfterMs || 0) / 3600000)) })
             ),
-            new LabelBuilder().setLabel("Batch updates within (minutes)").setTextInputComponent(
-                textInput({ id: "batchWindowMinutes", value: String(Math.round((tracker.updateBatchWindowMs || 0) / 60000)) })
+            new LabelBuilder().setLabel("Universe IDs (comma separated)").setTextInputComponent(
+                textInput({ id: "universes", value: formatDistributionUniverses(tracker.distribution) })
             )
         );
     } else if (type === "eventtracker") {
@@ -1048,24 +1067,19 @@ async function handleAdminModal(interaction) {
             registrationChanged = true;
         }
     } else if (type === "watchers") {
-        const deletionChannelId = interaction.fields.getTextInputValue("deletionChannelId").trim();
-        const talkChannelId = interaction.fields.getTextInputValue("talkChannelId").trim();
+        const deletionChannel = interaction.fields.getSelectedChannels("deletionChannel", false)?.first?.() || null;
+        const talkChannel = interaction.fields.getSelectedChannels("talkChannel", false)?.first?.() || null;
         const deletionInterval = Number(interaction.fields.getTextInputValue("deletionIntervalMinutes"));
         const talkInterval = Number(interaction.fields.getTextInputValue("talkIntervalMinutes"));
         const talkWikis = interaction.fields.getStringSelectValues("talkWikis");
-        if (
-            (deletionChannelId && !/^\d{17,20}$/.test(deletionChannelId)) ||
-            (talkChannelId && !/^\d{17,20}$/.test(talkChannelId))
-        ) {
-            errorMessage = "Channel IDs must be numeric Discord IDs (right-click a channel → Copy ID).";
-        } else if (!(deletionInterval > 0) || !(talkInterval > 0)) {
+        if (!(deletionInterval > 0) || !(talkInterval > 0)) {
             errorMessage = "Check intervals must be positive numbers of minutes.";
         } else if (deletionInterval > MAX_INTERVAL_MINUTES || talkInterval > MAX_INTERVAL_MINUTES) {
             errorMessage = `Check intervals must be at most ${MAX_INTERVAL_MINUTES} minutes.`;
         } else {
             saveOk = setServerOverrides(guildId, {
-                deletionChannelId: deletionChannelId || null,
-                talkChannelId: talkChannelId || null,
+                deletionChannelId: deletionChannel?.id || null,
+                talkChannelId: talkChannel?.id || null,
                 deletionCheckIntervalMs: deletionInterval * 60000,
                 talkCheckIntervalMs: talkInterval * 60000,
                 talkWikis: talkWikis.length > 0 ? talkWikis : null
@@ -1093,36 +1107,50 @@ async function handleAdminModal(interaction) {
     } else if (type === "tracker") {
         const frequency = Number(interaction.fields.getTextInputValue("frequency"));
         const pingAfterHours = Number(interaction.fields.getTextInputValue("pingAfterHours"));
-        const batchWindowMinutes = Number(interaction.fields.getTextInputValue("batchWindowMinutes"));
         const selectedChannels = interaction.fields.getSelectedChannels("channels", false);
         const selectedRoles = interaction.fields.getSelectedRoles("role", false);
         const roleId = selectedRoles?.first?.()?.id || null;
+        const universes = [...new Set(String(interaction.fields.getTextInputValue("universes") || "")
+            .split(/[,\s]+/)
+            .map(value => value.trim())
+            .filter(Boolean))];
 
-        // Channels keep the universe IDs they are already configured with.
         const knownDistribution = getTrackerConfig(guildId).distribution || {};
-        const distribution = {};
-        const unknownChannels = [];
         const selectedIds = [...(selectedChannels?.keys?.() || [])];
-        for (const channelId of selectedIds) {
-            if (knownDistribution[channelId] === undefined) unknownChannels.push(channelId);
-            else distribution[channelId] = knownDistribution[channelId];
-        }
-        const currentIds = Object.keys(knownDistribution);
-        const routesChanged = selectedIds.length !== currentIds.length
-            || selectedIds.some(id => !currentIds.includes(id));
 
-        if (!(frequency > 0) || !(batchWindowMinutes > 0) || !(pingAfterHours >= 0)) {
-            errorMessage = "Frequency and batch window must be positive; ping-after may be 0.";
-        } else if (unknownChannels.length > 0) {
-            errorMessage = `These channels have no Roblox universe configured: ${unknownChannels.map(id => `\`${id}\``).join(", ")}. Add them in config.js first.`;
+        // Rebuild each selected channel's entries, keeping the existing object
+        // (ping/frequency) for universe IDs that are still tracked.
+        const distribution = {};
+        for (const channelId of selectedIds) {
+            const existing = Array.isArray(knownDistribution[channelId])
+                ? knownDistribution[channelId]
+                : knownDistribution[channelId] !== undefined ? [knownDistribution[channelId]] : [];
+            distribution[channelId] = universes.map(universeId => {
+                const match = existing.find(entry =>
+                    String(entry && typeof entry === "object" ? entry.universeId : entry) === universeId
+                );
+                return match ?? universeId;
+            });
+        }
+
+        const signature = map => JSON.stringify(Object.fromEntries(Object.keys(map).sort().map(id => [id, map[id]])));
+        const routesChanged = signature(distribution) !== signature(
+            Object.fromEntries(selectedIds.filter(id => knownDistribution[id] !== undefined).map(id => [id, knownDistribution[id]]))
+        ) || selectedIds.length !== Object.keys(knownDistribution).length;
+
+        if (!(frequency > 0) || !(pingAfterHours >= 0)) {
+            errorMessage = "Frequency must be positive; ping-after may be 0.";
+        } else if (universes.some(id => !/^\d+$/.test(id))) {
+            errorMessage = "Universe IDs must be numeric Roblox universe IDs, separated by commas.";
+        } else if (selectedIds.length > 0 && universes.length === 0) {
+            errorMessage = "Enter at least one universe ID for the selected channels.";
         } else {
             const trackerPatch = {
                 frequency,
-                updatePingAfterMs: pingAfterHours * 3600000,
-                updateBatchWindowMs: batchWindowMinutes * 60000
+                updatePingAfterMs: pingAfterHours * 3600000
             };
-            // Only touch routes when the channel list actually changed, so a
-            // setting edit cannot drop entries or their ping/frequency fields.
+            // Only touch routes when they actually changed, so a setting edit
+            // cannot drop entries or their ping/frequency fields.
             if (routesChanged) trackerPatch.distribution = distribution;
 
             const patch = { tracker: trackerPatch };
@@ -1162,9 +1190,24 @@ async function handleAdminModal(interaction) {
             }
             if (!errorMessage && advanced.distribution !== undefined) {
                 const distribution = advanced.distribution;
-                // {} is the placeholder and is ignored.
-                if (distribution && typeof distribution === "object" && !Array.isArray(distribution) && Object.keys(distribution).length > 0) {
-                    patch.distribution = distribution;
+                const isEmpty = distribution && typeof distribution === "object" &&
+                    !Array.isArray(distribution) && Object.keys(distribution).length === 0;
+                const isPlaceholder = JSON.stringify(distribution) === JSON.stringify(PLACEHOLDER_DISTRIBUTION);
+
+                if (!isEmpty && !isPlaceholder) {
+                    if (!distribution || typeof distribution !== "object" || Array.isArray(distribution)) {
+                        errorMessage = "distribution must be an object like { \"channelId\": [\"universeId\"] }.";
+                    } else {
+                        const invalid = Object.entries(distribution).find(([channelId, universes]) => {
+                            const list = Array.isArray(universes) ? universes : [universes];
+                            return !/^\d{17,20}$/.test(channelId) || list.length === 0 || list.some(entry => {
+                                const id = entry && typeof entry === "object" ? entry.universeId : entry;
+                                return !/^\d+$/.test(String(id));
+                            });
+                        });
+                        if (invalid) errorMessage = `Invalid distribution entry \`${invalid[0]}\`.`;
+                        else patch.distribution = distribution;
+                    }
                 }
             }
             if (!errorMessage && advanced.createDiscordEvents !== undefined) {

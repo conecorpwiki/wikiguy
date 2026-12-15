@@ -63,7 +63,7 @@ const SPEEDRUN_PRESETS = {
     }
 };
 
-// Users allowed to use /admin (in addition to MANAGE_SERVER).
+// User IDs allowed to use /admin even without Manage Server.
 const ADMIN_USER_IDS = ["538674236127182866"];
 
 // Settings saved by /admin live in data/server-config.json. A copy is written
