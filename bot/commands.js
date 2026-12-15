@@ -1,4 +1,10 @@
-const { WIKIS, COMMANDS } = require("../config.js");
+const { WIKIS, COMMANDS, COSMETIC, UPLOAD, SPEEDRUN_PRESETS } = require("../config.js");
+const {
+    getEnabledWikiKeys,
+    getServerCommandEnabled,
+    getSpeedrunPresetEnabled
+} = require("../functions/serverConfig.js");
+const { uploadCommand } = require("./uploadfile.js");
 const {
     SB64_CATEGORIES,
     SB64_CHARACTER_CHOICES,
@@ -13,7 +19,10 @@ const {
     SR_CATEGORY_IDS,
     SR_VARIABLES,
     SR_DEFAULTS,
-    ABJ_CATEGORIES
+    ABJ_CATEGORIES,
+    UTG_CATEGORIES,
+    UTG_FIRST_TO_THE_TOKEN_SUBCATEGORIES,
+    UFG_CATEGORIES
 } = require("../functions/speedrun.js");
 
 const wikiChoices = Object.entries(WIKIS).map(([key, wiki]) => ({
@@ -117,6 +126,43 @@ const allCommands = [
                         type: 3, // STRING
                         required: true,
                         choices: ABJ_CATEGORIES
+                    },
+                    ephemeralOption
+                ]
+            },
+            {
+                name: 'utg',
+                description: 'untitled tag game\'s speedrun leaderboard',
+                type: 1, // SUB_COMMAND
+                options: [
+                    {
+                        name: 'category',
+                        description: 'The category to view',
+                        type: 3, // STRING
+                        required: true,
+                        choices: UTG_CATEGORIES
+                    },
+                    {
+                        name: 'subcategory',
+                        description: 'The subcategory to view (if applicable)',
+                        type: 3, // STRING
+                        required: false,
+                        choices: UTG_FIRST_TO_THE_TOKEN_SUBCATEGORIES
+                    },
+                    ephemeralOption
+                ]
+            },
+            {
+                name: 'ufg',
+                description: 'untitled farming game\'s speedrun leaderboard',
+                type: 1, // SUB_COMMAND
+                options: [
+                    {
+                        name: 'category',
+                        description: 'The category to view',
+                        type: 3, // STRING
+                        required: true,
+                        choices: UFG_CATEGORIES
                     },
                     ephemeralOption
                 ]
@@ -227,13 +273,144 @@ const allCommands = [
             },
             ephemeralOption
         ]
+    },
+    {
+        name: 'admin',
+        description: 'Configure the bot for this server',
+        integrationTypes: [0],
+        contexts: [0],
+        // MANAGE_SERVER (Manage Guild)
+        defaultMemberPermissions: '32',
+        options: []
+    },
+    {
+        name: 'config',
+        description: 'Alias for /admin: configure the bot for this server',
+        integrationTypes: [0],
+        contexts: [0],
+        // MANAGE_SERVER (Manage Guild)
+        defaultMemberPermissions: '32',
+        options: []
     }
 ];
 
+// Commands that are registered in a single server instead of globally.
+const cosmeticCommand = {
+    name: 'cosmetic',
+    description: 'View untitled tag game cosmetics',
+    integrationTypes: [0, 1],
+    contexts: [0, 1, 2],
+    options: [
+        {
+            name: 'outfit',
+            description: 'View an outfit',
+            type: 1, // SUB_COMMAND
+            options: [
+                { name: 'name', description: 'The outfit to view', type: 3, required: true, autocomplete: true },
+                {
+                    name: 'game',
+                    description: 'Filter by game',
+                    type: 3,
+                    required: false,
+                    choices: [{ name: 'Legacy', value: 'Legacy' }, { name: 'Recode', value: 'Recode' }]
+                }
+            ]
+        },
+        ephemeralOption
+    ]
+};
+
 const commands = allCommands.filter(command => COMMANDS[command.name] !== false);
+
+// --- PER-SERVER REGISTRATION ---
+// Commands are registered per server, so a command that is disabled for a
+// server simply does not exist there. DMs get their own global registration.
+
+function getWikiChoicesFor(guildId) {
+    return getEnabledWikiKeys(guildId).map(key => ({ name: WIKIS[key].name, value: key }));
+}
+
+function isSpeedrunSubcommandEnabled(guildId, subcommand) {
+    const presetKey = Object.keys(SPEEDRUN_PRESETS)
+        .find(key => SPEEDRUN_PRESETS[key].subcommands.includes(subcommand));
+    return !presetKey || getSpeedrunPresetEnabled(guildId, presetKey);
+}
+
+// Keeps only the wiki choices this server enabled; hides the option when the
+// server has a single wiki (that wiki is used automatically).
+function applyWikiChoices(options, wikiChoices) {
+    return (options || [])
+        .filter(option => !(option.name === 'wiki' && wikiChoices.length <= 1))
+        .map(option => {
+            const copy = { ...option };
+            if (Array.isArray(option.options)) copy.options = applyWikiChoices(option.options, wikiChoices);
+            if (option.name === 'wiki') copy.choices = wikiChoices;
+            return copy;
+        });
+}
+
+function scopeCommand(command, dm) {
+    return {
+        ...command,
+        integrationTypes: [0],
+        contexts: dm ? [1, 2] : [0]
+    };
+}
+
+function buildGuildCommands(guildId) {
+    const wikiChoices = getWikiChoicesFor(guildId);
+    const list = [];
+
+    for (const base of commands) {
+        if (!getServerCommandEnabled(guildId, base.name)) continue;
+        const command = structuredClone(base);
+        command.options = applyWikiChoices(command.options, wikiChoices);
+        if (command.name === 'speedrun') {
+            command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(guildId, option.name));
+        }
+        list.push(scopeCommand(command, false));
+    }
+
+    if (String(guildId) === String(UPLOAD?.guildId) && getServerCommandEnabled(guildId, 'upload')) {
+        list.push(scopeCommand(structuredClone(uploadCommand), false));
+    }
+    if (String(guildId) === String(COSMETIC?.guildId) && getServerCommandEnabled(guildId, 'cosmetic')) {
+        list.push(scopeCommand(structuredClone(cosmeticCommand), false));
+    }
+
+    return list;
+}
+
+// DM/private-channel copies of the commands. Server-only commands stay out.
+function buildDmCommands() {
+    const wikiChoices = Object.entries(WIKIS).map(([key, wiki]) => ({ name: wiki.name, value: key }));
+    const list = [];
+
+    for (const base of commands) {
+        if (base.name === 'admin' || base.name === 'config') continue;
+        if (!getServerCommandEnabled(null, base.name)) continue;
+        const command = structuredClone(base);
+        command.options = applyWikiChoices(command.options, wikiChoices);
+        if (command.name === 'speedrun') {
+            command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(null, option.name));
+        }
+        list.push(scopeCommand(command, true));
+    }
+
+    return list;
+}
+
+async function syncGuildCommands(guild) {
+    if (!guild?.commands?.set) return null;
+    return guild.commands.set(buildGuildCommands(guild.id));
+}
 
 module.exports = {
     commands,
+    cosmeticCommand,
+    buildGuildCommands,
+    buildDmCommands,
+    syncGuildCommands,
     SB64_CATEGORY_IDS,
     SB64_LEVEL_IDS,
     SB64_VARIABLES,

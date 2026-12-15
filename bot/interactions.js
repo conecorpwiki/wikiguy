@@ -16,13 +16,26 @@ const {
     SB64_DEFAULTS,
     SR_CATEGORY_IDS,
     SR_VARIABLES,
-    SR_DEFAULTS
+    SR_DEFAULTS,
+    UTG_VARIABLES
 } = require("../functions/speedrun.js");
+const { findOutfit, getOutfitChoices, buildOutfitResponse } = require("../functions/cosmetic.js");
+const { handleAdminInteraction } = require("./adminPanel.js");
+const { handleUploadInteraction } = require("./uploadfile.js");
+const {
+    getServerCommandEnabled,
+    getSpeedrunPresetEnabled,
+    getEnabledWikiKeys,
+    getDefaultWikiKey,
+    isWikiEnabled
+} = require("../functions/serverConfig.js");
 const {
     WIKIS,
     COMMANDS,
     EMOJIS,
-    NOT_FOUND_DELETE_MS
+    NOT_FOUND_DELETE_MS,
+    COSMETIC,
+    SPEEDRUN_PRESETS
 } = require("../config.js");
 const { getBotName, getBotUserAgent } = require("./name.js");
 const { fetch, truncateToParagraphs: truncateContentToParagraphs, assertJsonResponse } = require("../functions/utils.js");
@@ -45,8 +58,20 @@ const botToAuthorMap = new Map();
 const SINGLE_WIKI_KEY = Object.keys(WIKIS).length === 1 ? Object.keys(WIKIS)[0] : null;
 const toggleContribScore = COMMANDS.contribs === true;
 
+function getRequestedWikiOption(interaction) {
+    try {
+        return interaction.options.getString('wiki');
+    } catch {
+        return null;
+    }
+}
+
 function getInteractionWikiKey(interaction, allowRandom = false) {
-    return interaction.options.getString('wiki') || SINGLE_WIKI_KEY || (allowRandom ? nextRandomWikiKey() : null);
+    const requested = getRequestedWikiOption(interaction);
+    if (requested) return requested;
+    const serverDefault = getDefaultWikiKey(interaction.guildId);
+    if (serverDefault) return serverDefault;
+    return SINGLE_WIKI_KEY || (allowRandom ? nextRandomWikiKey(interaction.guildId) : null);
 }
 
 function getEphemeralReplyOptions(interaction) {
@@ -57,8 +82,9 @@ function getWikiDisplayName(wikiConfig) {
     return String(wikiConfig.name || '').replace(/\s+Wiki$/i, '');
 }
 
-function nextRandomWikiKey() {
-    const keys = Object.keys(WIKIS);
+function nextRandomWikiKey(guildId) {
+    const enabled = getEnabledWikiKeys(guildId);
+    const keys = enabled.length ? enabled : Object.keys(WIKIS);
     return keys[Math.floor(Math.random() * keys.length)];
 }
 
@@ -640,8 +666,21 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
 }
 
 async function handleInteraction(interaction) {
-    if (interaction.isCommand() && COMMANDS[interaction.commandName] === false) {
-        return interaction.reply({ content: 'This command is currently disabled.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    if (await handleAdminInteraction(interaction)) return;
+    if (await handleUploadInteraction(interaction)) return;
+
+    if (interaction.isCommand() && !getServerCommandEnabled(interaction.guildId, interaction.commandName)) {
+        return interaction.reply({ content: 'This command is currently disabled in this server.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
+
+    if (interaction.isCommand()) {
+        const requestedWiki = getRequestedWikiOption(interaction);
+        if (requestedWiki && !isWikiEnabled(interaction.guildId, requestedWiki)) {
+            return interaction.reply({
+                content: `The **${WIKIS[requestedWiki]?.name || requestedWiki}** wiki is not enabled in this server.`,
+                flags: MessageFlags.Ephemeral
+            }).catch(() => {});
+        }
     }
 
     if (interaction.isButton() && interaction.customId === 'contribs:help') {
@@ -652,12 +691,19 @@ async function handleInteraction(interaction) {
     }
 
     if (interaction.isAutocomplete()) {
+        if (interaction.commandName === 'cosmetic') {
+            const focusedOption = interaction.options.getFocused(true);
+            if (focusedOption.name !== 'name') return interaction.respond([]).catch(() => {});
+            const choices = await getOutfitChoices(focusedOption.value, WIKIS['untitled-tag-game']);
+            return interaction.respond(choices.slice(0, 25)).catch(() => {});
+        }
+
         if (interaction.commandName === 'parse' || interaction.commandName === 'wiki' || interaction.commandName === 'user') {
             const focusedOption = interaction.options.getFocused(true);
             const wikiKey = getInteractionWikiKey(interaction);
             const wikiConfig = WIKIS[wikiKey];
 
-            if (!wikiConfig) {
+            if (!wikiConfig || !isWikiEnabled(interaction.guildId, wikiKey)) {
                 return interaction.respond([]).catch(() => {});
             }
 
@@ -689,6 +735,16 @@ async function handleInteraction(interaction) {
     } else if (interaction.commandName === 'speedrun') {
         try {
             const subCommand = interaction.options.getSubcommand();
+
+            const presetKey = Object.keys(SPEEDRUN_PRESETS)
+                .find(key => SPEEDRUN_PRESETS[key].subcommands.includes(subCommand));
+            if (presetKey && !getSpeedrunPresetEnabled(interaction.guildId, presetKey)) {
+                return interaction.reply({
+                    content: `The **${SPEEDRUN_PRESETS[presetKey].label}** speedrun preset is disabled in this server.`,
+                    flags: MessageFlags.Ephemeral
+                }).catch(() => {});
+            }
+
             let response;
             if (subCommand === 'sb64') {
                 const categoryId = interaction.options.getString('category');
@@ -743,6 +799,16 @@ async function handleInteraction(interaction) {
             } else if (subCommand === 'abj') {
                 const categoryId = interaction.options.getString('category');
                 response = await handleSpeedrunRequest(interaction, 'abj', categoryId);
+            } else if (subCommand === 'utg') {
+                const categoryId = interaction.options.getString('category');
+                const subcategoryId = interaction.options.getString('subcategory');
+                const variables = (subcategoryId && categoryId === 'w2077y8k')
+                    ? { [UTG_VARIABLES.SUB_CATEGORY]: subcategoryId }
+                    : {};
+                response = await handleSpeedrunRequest(interaction, 'utg', categoryId, null, variables);
+            } else if (subCommand === 'ufg') {
+                const categoryId = interaction.options.getString('category');
+                response = await handleSpeedrunRequest(interaction, 'ufg', categoryId);
             } else {
                 return interaction.reply({ content: 'Unknown subcommand.', flags: MessageFlags.Ephemeral }).catch(() => {});
             }
@@ -753,6 +819,38 @@ async function handleInteraction(interaction) {
             }
         } catch (err) {
             return sendInteractionError(interaction, err, 'speedrun');
+        }
+    } else if (interaction.commandName === 'cosmetic') {
+        try {
+            if (interaction.guildId !== COSMETIC.guildId) {
+                return interaction.reply({ content: 'This command is not available in this server.', flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+            const subCommand = interaction.options.getSubcommand();
+            if (subCommand !== 'outfit') {
+                return interaction.reply({ content: 'Unknown cosmetic type.', flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+            if (!interaction.deferred && !interaction.replied) await interaction.deferReply(getEphemeralReplyOptions(interaction));
+
+            const name = interaction.options.getString('name');
+            const game = interaction.options.getString('game');
+            const wikiConfig = WIKIS['untitled-tag-game'];
+            const outfit = await findOutfit(name, game, wikiConfig);
+            if (!outfit) {
+                return interaction.editReply({ content: `Outfit "${name}" not found.`, components: [] }).catch(() => {});
+            }
+            const container = await buildOutfitResponse(outfit, wikiConfig);
+            const response = await interaction.editReply({
+                content: "",
+                components: [container],
+                flags: MessageFlags.IsComponentsV2,
+                allowedMentions: { parse: [] }
+            });
+            if (response && response.id) {
+                botToAuthorMap.set(response.id, interaction.user.id);
+                pruneMap(botToAuthorMap);
+            }
+        } catch (err) {
+            return sendInteractionError(interaction, err, 'cosmetic');
         }
     } else if (interaction.commandName === 'wiki') {
         const wikiKey = getInteractionWikiKey(interaction);

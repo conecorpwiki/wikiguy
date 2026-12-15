@@ -1,8 +1,8 @@
 require("dotenv").config();
 
 const { setRandomStatus } = require("./bot/presence.js");
-const { commands } = require("./bot/commands.js");
-const { 
+const { buildDmCommands, syncGuildCommands } = require("./bot/commands.js");
+const {
     handleInteraction,
     handleUserRequest,
     handleMultiplePageRequests,
@@ -11,6 +11,15 @@ const {
     pruneMap
 } = require("./bot/interactions.js");
 const { findSyntaxMatches } = require("./bot/messageParser.js");
+const { startDeletionWatch } = require("./bot/deletionWatch.js");
+const { startTalkWatch } = require("./bot/talkWatch.js");
+const { startTracker } = require("./functions/tracker.js");
+const { startEventTracker } = require("./functions/eventTracker.js");
+const {
+    getServerFeature,
+    getDefaultWikiKey,
+    applyServerProfile
+} = require("./functions/serverConfig.js");
 
 const {
     Client,
@@ -54,13 +63,40 @@ client.once("ready", async () => {
     setRandomStatus(client);
     setInterval(() => { setRandomStatus(client); }, STATUS_INTERVAL_MS);
 
+    startDeletionWatch(client);
+    startTalkWatch(client);
+
     try {
         console.log("Registering slash commands...");
-        await client.application.commands.set(commands);
+        // The global copy is for DMs/private channels only. Every server gets
+        // its own registration, so disabled commands simply do not exist there.
+        await client.application.commands.set(buildDmCommands());
+        for (const guild of client.guilds.cache.values()) {
+            await syncGuildCommands(guild).catch(err =>
+                console.error(`Failed to register commands in ${guild.name}:`, err)
+            );
+        }
         console.log("✅ Registered slash commands.");
     } catch (err) {
         console.error("Failed to register commands:", err);
     }
+
+    // Apply the per-server profile (nickname, avatar, banner, bio) from
+    // config.js / data/server-config.json.
+    for (const guild of client.guilds.cache.values()) {
+        applyServerProfile(guild).catch(err =>
+            console.warn(`Failed to apply server profile in ${guild.name}:`, err.message)
+        );
+    }
+});
+
+client.on("guildCreate", guild => {
+    syncGuildCommands(guild).catch(err =>
+        console.error(`Failed to register commands in ${guild.name}:`, err)
+    );
+    applyServerProfile(guild).catch(err =>
+        console.warn(`Failed to apply server profile in ${guild.name}:`, err.message)
+    );
 });
 
 // Events
@@ -92,6 +128,7 @@ function getWikiAndPageFromMatch(match, channel) {
     const wikiMap = WIKI_MAP || {};
     const configuredId = channelAndCategoryIds.find(id => wikiMap[id]);
     const defaultWikiKey = wikiMap[configuredId]
+        || getDefaultWikiKey(channel?.guildId)
         || Object.keys(WIKIS).find(key => WIKIS[key].default)
         || Object.keys(WIKIS)[0];
     const defaultWikiConfig = WIKIS[defaultWikiKey];
@@ -138,7 +175,7 @@ function getWikiAndPages(messageContent, channel) {
 client.on("messageCreate", async (message) => {
     try {
         if (message.author?.bot) return;
-        if (INLINE_TEXT === false) return;
+        if (INLINE_TEXT === false || !getServerFeature(message.guildId, 'inlineText')) return;
 
         const pageRequests = getWikiAndPages(message.content, message.channel);
         if (pageRequests.length > 1) {
@@ -195,7 +232,7 @@ client.on("messageUpdate", async (oldMessage, newMessage) => {
     if (newMessage.author?.bot) return;
     if (oldMessage.content === newMessage.content) return;
     if (!responseMap.has(newMessage.id)) return;
-    if (INLINE_TEXT === false) return;
+    if (INLINE_TEXT === false || !getServerFeature(newMessage.guildId, 'inlineText')) return;
 
     const pageRequests = getWikiAndPages(newMessage.content, newMessage.channel);
     const res = pageRequests[0] || null;
@@ -268,5 +305,9 @@ client.on("messageReactionAdd", async (reaction, user) => {
 });
 
 client.on("interactionCreate", handleInteraction);
+
+// The trackers share this client and register their own ready/interval handlers.
+startTracker(client);
+startEventTracker(client);
 
 client.login(DISCORD_TOKEN);

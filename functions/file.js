@@ -18,6 +18,54 @@ const {
 const NO_MENTIONS = { parse: [], repliedUser: false };
 
 /**
+ * Builds a container that shows a file (a media gallery item for
+ * images/videos, a file component for other files) plus an action-row
+ * button linking to the file page.
+ * @param {string} url - The direct file URL.
+ * @param {string} mime - The MIME type of the file.
+ * @param {string} title - The MediaWiki page title (e.g. "File:foo.png").
+ * @param {object} wikiConfig - The wiki configuration.
+ * @returns {ContainerBuilder}
+ */
+function buildFileContainer(url, mime, title, wikiConfig) {
+    const container = new ContainerBuilder();
+
+    const isPictureOrVideo = mime.startsWith("image/") || mime.startsWith("video/");
+
+    if (isPictureOrVideo) {
+        const mediaGallery = new MediaGalleryBuilder();
+        mediaGallery.addItems(new MediaGalleryItemBuilder().setURL(url));
+        container.addMediaGalleryComponents(mediaGallery);
+    } else {
+        // Audio or non-media
+        const fileComp = new FileBuilder().setURL(url);
+        container.addFileComponents(fileComp);
+    }
+
+    // Action Row with Button
+    const parts = title.split(':').map(s => encodeURIComponent(s.replace(/ /g, "_")));
+    const pageUrl = `${wikiConfig.articlePath}${parts.join(':')}`;
+
+    const row = new ActionRowBuilder();
+    const btn = new ButtonBuilder()
+        .setLabel(title.slice(0, 80))
+        .setStyle(ButtonStyle.Link)
+        .setURL(pageUrl);
+
+    if (wikiConfig.emoji) {
+        try {
+            btn.setEmoji(wikiConfig.emoji);
+        } catch (err) {
+            console.warn("Failed to set emoji on button:", err.message);
+        }
+    }
+    row.addComponents(btn);
+    container.addActionRowComponents(row);
+
+    return container;
+}
+
+/**
  * Handles the /wiki file command.
  * @param {object} wikiConfig - The wiki configuration object.
  * @param {string} fileName - The name of the file to fetch.
@@ -131,5 +179,5 @@ async function handleFileRequest(wikiConfig, fileName, interaction) {
     }
 }
 
-module.exports = { handleFileRequest };
+module.exports = { handleFileRequest, buildFileContainer };
 
