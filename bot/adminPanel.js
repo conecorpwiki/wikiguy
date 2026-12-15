@@ -474,6 +474,12 @@ function parseWikiMap(value) {    const map = {};
     return { map };
 }
 
+function getExportableSections(guildId) {
+    const saved = getSavedConfig(guildId);
+    return Object.entries(EXPORT_SECTIONS)
+        .filter(([, section]) => section.keys.some(key => saved[key] !== undefined));
+}
+
 function formatWikiKeyList(guildId) {
     const catalogue = getServerWikis(guildId);
     const custom = getCustomWikis(guildId);
@@ -660,7 +666,7 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("What to include").setCheckboxGroupComponent(
                 checkboxGroup({
                     id: "exportSections",
-                    options: Object.entries(EXPORT_SECTIONS).map(([key, section]) => ({
+                    options: getExportableSections(guild.id).map(([key, section]) => ({
                         label: section.label,
                         value: key,
                         description: section.description,
@@ -1086,6 +1092,11 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId === EXPORT_ID) {
         if (!hasAdminAccess(interaction)) return true;
+        if (getExportableSections(interaction.guildId).length === 0) {
+            await interaction.deferUpdate().catch(() => {});
+            await refreshPanel(interaction, "Nothing to export yet: change a setting first.");
+            return true;
+        }
         const modal = buildModal("export", interaction.guild);
         if (modal) {
             await interaction.showModal(modal).catch(error =>

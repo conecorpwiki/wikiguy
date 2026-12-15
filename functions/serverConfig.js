@@ -293,7 +293,10 @@ function getEnabledWikiKeys(guildId) {
     const config = getServerConfig(guildId);
     const catalogue = getServerWikis(guildId);
     if (Array.isArray(config.wikis) && config.wikis.length > 0) {
-        return config.wikis.filter(key => catalogue[key]);
+        const enabled = config.wikis.filter(key => catalogue[key]);
+        // If the saved list references wikis that no longer exist, fall back to
+        // everything instead of leaving the server with no usable wiki.
+        if (enabled.length > 0) return enabled;
     }
     return Object.keys(catalogue);
 }
