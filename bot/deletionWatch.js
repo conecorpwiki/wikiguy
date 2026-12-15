@@ -36,13 +36,12 @@ const path = require("path");
 const cheerio = require("cheerio");
 
 const { fetch } = require("../functions/utils.js");
-const { getServerWiki, getWatcherChannel } = require("../functions/serverConfig.js");
+const { getServerWiki, getWatcherChannel, getWatcherInterval } = require("../functions/serverConfig.js");
 const { resolveStateFile } = require("../functions/monitorState.js");
 const { getBotName } = require("./name.js");
 const { MessageFlags, ChannelType } = require("discord.js");
 const {
     WIKIS,
-    DELETION_CHECK_INTERVAL_MS,
     DELETION_ROLE_PING,
     DELETION_WIKI,
     UPLOAD
@@ -590,12 +589,20 @@ function startDeletionWatch(client) {
         console.warn("deletionWatch: DELETION_CHANNEL_ID is not set, watcher disabled.");
         return;
     }
-    const intervalMs = DELETION_CHECK_INTERVAL_MS || 5 * 60 * 1000;
-    if (getServerFeature(UPLOAD?.guildId, "deletionWatch")) checkForNewCandidates(client);
-    setInterval(() => {
-        if (getServerFeature(UPLOAD?.guildId, "deletionWatch")) checkForNewCandidates(client);
-    }, intervalMs);
-    console.log(`deletionWatch: watching ${CATEGORY_TITLE} every ${Math.round(intervalMs / 1000)}s.`);
+    // Reschedules itself so /admin interval changes apply without a restart.
+    const loop = async () => {
+        if (getServerFeature(UPLOAD?.guildId, "deletionWatch")) {
+            try {
+                await checkForNewCandidates(client);
+            } catch (error) {
+                console.error("deletionWatch: check failed:", error.message);
+            }
+        }
+        const delay = Math.max(60 * 1000, Number(getWatcherInterval(UPLOAD?.guildId, "deletion")) || 5 * 60 * 1000);
+        setTimeout(loop, delay);
+    };
+    loop();
+    console.log(`deletionWatch: watching ${CATEGORY_TITLE}.`);
 }
 
 module.exports = {

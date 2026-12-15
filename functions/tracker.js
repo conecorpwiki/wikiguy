@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { COMMANDS } = require("../config.js");
-const { getServerFeature, getTrackerRoleId, getTrackerConfig } = require("./serverConfig.js");
+const { getServerFeature, getTrackerConfig, getTrackerDistributions } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
 const statePath = resolveStateFile("visitchecker.json", [path.join("tracker", "visitchecker.json")]);
@@ -60,20 +60,18 @@ function normalizeGame(channelId, entry) {
 }
 
 function getGames() {
-    if (getTrackerConfig()?.distribution && typeof getTrackerConfig().distribution === "object") {
-        return Object.entries(getTrackerConfig().distribution).flatMap(([channelId, universes]) => {
+    const distribution = getTrackerDistributions();
+    if (distribution && typeof distribution === "object" && Object.keys(distribution).length > 0) {
+        return Object.entries(distribution).flatMap(([channelId, universes]) => {
             const entries = Array.isArray(universes) ? universes : [universes];
             return entries.map(entry => normalizeGame(channelId, entry));
         }).filter(game => game.universeId && game.channelId);
     }
 
     // Backward-compatible support for the original channelId/universeId format.
-    const universeIds = Array.isArray(getTrackerConfig()?.universeId)
-        ? getTrackerConfig().universeId
-        : [getTrackerConfig()?.universeId];
-    const channelIds = Array.isArray(getTrackerConfig()?.channelId)
-        ? getTrackerConfig().channelId
-        : [getTrackerConfig()?.channelId];
+    const legacy = getTrackerConfig();
+    const universeIds = Array.isArray(legacy?.universeId) ? legacy.universeId : [legacy?.universeId];
+    const channelIds = Array.isArray(legacy?.channelId) ? legacy.channelId : [legacy?.channelId];
 
     return universeIds
         // A single channel can be shared by every configured universe.
@@ -110,17 +108,17 @@ function resolveGameName(gamesName, rootPlaceName) {
     return gamesName || rootPlaceName || "Unavailable game";
 }
 
-function getUpdateBatchWindowMs() {
-    const value = Number(getTrackerConfig().updateBatchWindowMs);
+function getUpdateBatchWindowMs(settings = getTrackerConfig()) {
+    const value = Number(settings.updateBatchWindowMs);
     return Number.isFinite(value) && value > 0 ? value : 5 * 60 * 1000;
 }
 
-function getUpdatePingAfterMs() {
-    const value = Number(getTrackerConfig().updatePingAfterMs);
+function getUpdatePingAfterMs(settings = getTrackerConfig()) {
+    const value = Number(settings.updatePingAfterMs);
     return Number.isFinite(value) && value > 0 ? value : 24 * 60 * 60 * 1000;
 }
 
-async function flushUpdateBatch(channel, record, now, canPing = true) {
+async function flushUpdateBatch(channel, record, now, canPing = true, settings = getTrackerConfig(channel.guildId)) {
     const pending = Array.isArray(record.pendingUpdates) ? record.pendingUpdates : [];
     if (pending.length === 0) return false;
 
@@ -128,7 +126,7 @@ async function flushUpdateBatch(channel, record, now, canPing = true) {
     if (Number.isFinite(notificationsSuppressedUntil) && now < notificationsSuppressedUntil) return false;
 
     const latestObservedAt = new Date(pending[pending.length - 1].created).getTime();
-    const batchWindow = getUpdateBatchWindowMs();
+    const batchWindow = getUpdateBatchWindowMs(settings);
     if (Number.isFinite(latestObservedAt) && now - latestObservedAt < batchWindow) return false;
 
     const batch = [];
@@ -149,8 +147,8 @@ async function flushUpdateBatch(channel, record, now, canPing = true) {
 
     const previousUpdateAt = record.lastNotifiedUpdateAt ? new Date(record.lastNotifiedUpdateAt).getTime() : null;
     const longEnoughSinceUpdate = previousUpdateAt !== null &&
-        new Date(firstUpdate.created).getTime() - previousUpdateAt >= getUpdatePingAfterMs();
-    const roleId = getTrackerRoleId(channel.guildId);
+        new Date(firstUpdate.created).getTime() - previousUpdateAt >= getUpdatePingAfterMs(settings);
+    const roleId = settings.roleId;
     await channel.send(`${canPing && batch.length === 1 && longEnoughSinceUpdate && roleId ? `<@&${roleId}> ` : ""}${message}`);
 
     record.lastNotifiedUpdateAt = lastUpdate.created;
@@ -228,6 +226,7 @@ async function checkTracker(client, game) {
 
         // Trackers only run when this server enabled the visit tracker in /admin.
         if (!getServerFeature(channel.guildId, 'visitTracker')) return;
+        const settings = getTrackerConfig(channel.guildId);
 
         if (record.name !== gameName) {
             record.name = gameName;
@@ -238,7 +237,7 @@ async function checkTracker(client, game) {
             hasChanges = true;
         }
         if (seedBaseline && typeof record.notificationsSuppressedUntil === "undefined") {
-            const seedFrequency = Number(gameFrequency || getTrackerConfig().frequency || 10000);
+            const seedFrequency = Number(gameFrequency || settings.frequency || 10000);
             record.lastVisit = Math.floor(gameData.visits / seedFrequency) * seedFrequency;
             record.notificationsSuppressedUntil = new Date(Date.now() + getUpdatePingAfterMs()).toISOString();
             hasChanges = true;
@@ -280,7 +279,7 @@ async function checkTracker(client, game) {
         }
 
         if (Array.isArray(record.pendingUpdates) && record.pendingUpdates.length > 0) {
-            if (await flushUpdateBatch(channel, record, Date.now(), ping)) hasChanges = true;
+            if (await flushUpdateBatch(channel, record, Date.now(), ping, settings)) hasChanges = true;
         }
 
         if (subplaceUpdates.length > 0) {
@@ -291,7 +290,7 @@ async function checkTracker(client, game) {
             hasChanges = true;
         }
 
-        const frequency = Number(gameFrequency || getTrackerConfig().frequency);
+        const frequency = Number(gameFrequency || settings.frequency);
         const notificationsSuppressedUntil = new Date(record.notificationsSuppressedUntil || 0).getTime();
         const notificationsReady = !Number.isFinite(notificationsSuppressedUntil) || Date.now() >= notificationsSuppressedUntil;
         if (notificationsReady && Number.isFinite(frequency) && frequency > 0 && gameData.visits >= record.lastVisit + frequency) {

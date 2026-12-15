@@ -10,7 +10,7 @@ const {
     TextDisplayBuilder
 } = require("discord.js");
 const { COMMANDS } = require("../config.js");
-const { getServerFeature, getTrackerRoleId, getEventTrackerConfig, getTrackerConfig } = require("./serverConfig.js");
+const { getServerFeature, getTrackerRoleId, getEventTrackerConfig, getTrackerConfig, getTrackerDistributions } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
 const statePath = resolveStateFile("eventchecker.json", [path.join("tracker", "eventchecker.json")]);
@@ -117,7 +117,7 @@ function getGames() {
     const configured = getEventTrackerConfig().distribution;
     const distribution = configured && typeof configured === "object" && Object.keys(configured).length > 0
         ? configured
-        : getTrackerConfig()?.distribution;
+        : getTrackerDistributions();
     if (!distribution || typeof distribution !== "object") return [];
 
     return Object.entries(distribution).flatMap(([channelId, universes]) => {
@@ -131,7 +131,12 @@ function getGames() {
 }
 
 function getRoleId(guildId) {
-    const candidates = [guildId ? getTrackerRoleId(guildId) : null, getEventTrackerConfig().roleId, getTrackerConfig()?.roleId];
+    const candidates = [
+        guildId ? getTrackerRoleId(guildId) : null,
+        guildId ? getEventTrackerConfig(guildId).roleId : null,
+        getEventTrackerConfig().roleId,
+        getTrackerConfig()?.roleId
+    ];
     return candidates.find(id =>
         typeof id === "string" && id && !id.startsWith("DISCORD_")
     ) || null;
@@ -554,7 +559,7 @@ async function checkEventTracker(client, game) {
             const guilds = await getGuildsCached(client);
             for (const guild of guilds) {
                 if (getTrackerConfig()?.guildId && String(guild.id) !== String(getTrackerConfig().guildId)) continue;
-                if (!getServerFeature(guild.id, 'discordEvents')) continue;
+                if (!getServerFeature(guild.id, 'discordEvents') && getEventTrackerConfig(guild.id).createDiscordEvents !== true) continue;
                 if (await canManageServerEvents(guild)) {
                     enabledGuilds.push(guild);
                 } else if (!warnedGuilds.has(guild.id)) {

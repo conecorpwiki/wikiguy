@@ -13,7 +13,10 @@ const {
     EVENT_TRACKER,
     CONFIG_BACKUP,
     DELETION_CHANNEL_ID,
+    DELETION_CHECK_INTERVAL_MS,
     TALK_CHANNEL_ID,
+    TALK_CHECK_INTERVAL_MS,
+    TALK_WIKI,
     EMOJIS
 } = require("../config.js");
 
@@ -237,6 +240,51 @@ function resetServerOverrides(guildId) {
     }
 }
 
+// When the bot is removed from a server its saved settings are moved to
+// data/archive/ instead of just being lost, and restored if it is added back.
+function archiveServerConfig(guildId) {
+    const id = String(guildId);
+    if (!saved[id]) return false;
+    const archiveDir = path.join(DATA_DIR, "archive");
+    const archivePath = path.join(archiveDir, `${id}-${Date.now()}.json`);
+    try {
+        fs.mkdirSync(archiveDir, { recursive: true });
+        fs.writeFileSync(archivePath, `${JSON.stringify(saved[id], null, 2)}\n`);
+        const next = structuredClone(saved);
+        delete next[id];
+        persist(next);
+        saved = next;
+        return true;
+    } catch (error) {
+        console.error("Could not archive server config:", error.message);
+        return false;
+    }
+}
+
+function restoreServerConfig(guildId) {
+    const id = String(guildId);
+    if (saved[id]) return false;
+    const archiveDir = path.join(DATA_DIR, "archive");
+    try {
+        if (!fs.existsSync(archiveDir)) return false;
+        const files = fs.readdirSync(archiveDir)
+            .filter(name => name.startsWith(`${id}-`) && name.endsWith(".json"))
+            .sort();
+        if (files.length === 0) return false;
+        const latest = files[files.length - 1];
+        const parsed = JSON.parse(fs.readFileSync(path.join(archiveDir, latest), "utf8"));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+        const next = { ...saved, [id]: parsed };
+        persist(next);
+        saved = next;
+        fs.rmSync(path.join(archiveDir, latest), { force: true });
+        return true;
+    } catch (error) {
+        console.warn("Could not restore server config:", error.message);
+        return false;
+    }
+}
+
 function getServerCommandEnabled(guildId, commandName) {
     if (commandName === "admin") return true;
     const lockedGuild = GUILD_LOCKED_COMMANDS[commandName];
@@ -429,12 +477,61 @@ function getUploadConfig() {
     return { ...UPLOAD, ...(getServerConfig(UPLOAD?.guildId).upload || {}) };
 }
 
-function getTrackerConfig() {
-    return { ...TRACKER, ...(getServerConfig(TRACKER?.guildId).tracker || {}) };
+function getTrackerConfig(guildId) {
+    const id = guildId || TRACKER?.guildId;
+    return { ...TRACKER, ...(getServerConfig(id).tracker || {}) };
 }
 
-function getEventTrackerConfig() {
-    return { ...EVENT_TRACKER, ...(getServerConfig(TRACKER?.guildId).eventTracker || {}) };
+// Every server's saved distribution is merged over the global one, so a
+// tracker configured in one server still tracks its channels.
+function getTrackerDistributions() {
+    const merged = { ...(TRACKER?.distribution || {}) };
+    const ids = new Set([
+        ...Object.keys(saved),
+        ...Object.keys(editMe || {}).filter(id => id !== "default")
+    ]);
+    for (const id of ids) {
+        const distribution = getServerConfig(id).tracker?.distribution;
+        if (distribution && typeof distribution === "object" && !Array.isArray(distribution)) {
+            Object.assign(merged, distribution);
+        }
+    }
+    return merged;
+}
+
+function getEventTrackerConfig(guildId) {
+    let config = { ...EVENT_TRACKER };
+    // The event tracker is a single poller, so saved settings are merged
+    // deterministically (then the caller's server wins if it has its own).
+    for (const id of Object.keys(saved).sort()) {
+        if (saved[id]?.eventTracker) config = { ...config, ...saved[id].eventTracker };
+    }
+    if (guildId) {
+        const server = getServerConfig(guildId).eventTracker;
+        if (server) config = { ...config, ...server };
+    }
+    return config;
+}
+
+function getWatcherInterval(guildId, kind) {
+    const config = getServerConfig(guildId);
+    const key = kind === "talk" ? "talkCheckIntervalMs" : "deletionCheckIntervalMs";
+    return config[key] || (kind === "talk" ? TALK_CHECK_INTERVAL_MS : DELETION_CHECK_INTERVAL_MS);
+}
+
+// Wikis the talk page watcher monitors. Empty selection falls back to the
+// server's default wiki.
+function getTalkWikis(guildId) {
+    const config = getServerConfig(guildId);
+    const catalogue = getServerWikis(guildId);
+    const selected = Array.isArray(config.talkWikis)
+        ? config.talkWikis.filter(key => catalogue[key])
+        : [];
+    if (selected.length > 0) return selected;
+    const fallback = getDefaultWikiKey(guildId)
+        || (catalogue[TALK_WIKI] ? TALK_WIKI : null)
+        || Object.keys(catalogue)[0];
+    return fallback ? [fallback] : [];
 }
 
 function isWikiEnabled(guildId, wikiKey) {
@@ -540,6 +637,8 @@ module.exports = {
     isServerConfigured,
     setServerOverrides,
     resetServerOverrides,
+    archiveServerConfig,
+    restoreServerConfig,
     createBackup,
     startConfigBackups,
     getServerCommandEnabled,
@@ -562,7 +661,10 @@ module.exports = {
     getWatcherChannel,
     getUploadConfig,
     getTrackerConfig,
+    getTrackerDistributions,
     getEventTrackerConfig,
+    getWatcherInterval,
+    getTalkWikis,
     isWikiEnabled,
     getDefaultWikiKey,
     getServerProfile,

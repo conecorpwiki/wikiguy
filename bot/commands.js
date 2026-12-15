@@ -4,6 +4,7 @@ const {
     getServerWikis,
     getServerCommandEnabled,
     getSpeedrunPresetEnabled,
+    getServerFeature,
     isServerConfigured
 } = require("../functions/serverConfig.js");
 const { uploadCommand } = require("./uploadfile.js");
@@ -379,7 +380,7 @@ function buildGuildCommands(guildId) {
         list.push(scopeCommand(command, false));
     }
 
-    if (String(guildId) === String(UPLOAD?.guildId) && getServerCommandEnabled(guildId, 'upload')) {
+    if (String(guildId) === String(UPLOAD?.guildId) && getServerCommandEnabled(guildId, 'upload') && getServerFeature(guildId, 'uploads')) {
         list.push(scopeCommand(structuredClone(uploadCommand), false));
     }
     if (String(guildId) === String(COSMETIC?.guildId) && getServerCommandEnabled(guildId, 'cosmetic')) {

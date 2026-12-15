@@ -33,6 +33,8 @@ const {
     getUploadConfig,
     getTrackerConfig,
     getEventTrackerConfig,
+    getWatcherInterval,
+    getTalkWikis,
     setCustomWiki,
     removeWiki,
     getRemovedWikiKeys,
@@ -108,7 +110,8 @@ function getAvailableCommands(guildId) {
 // about speedrun applies then (Reset to config.js brings it back).
 function getModalCommands(guildId) {
     return getAvailableCommands(guildId)
-        .filter(name => name !== "speedrun" || getServerCommandEnabled(guildId, "speedrun"));
+        .filter(name => name !== "speedrun" || getServerCommandEnabled(guildId, "speedrun"))
+        .filter(name => name !== "upload" || getServerFeature(guildId, "uploads"));
 }
 
 function getAvailableFeatures(guildId) {
@@ -194,7 +197,7 @@ function buildPanel(guild, note = null) {
             `- **Enabled wikis:** ${enabledWikis.map(key => catalogue[key]?.name).join(", ") || "*none*"}`,
             `- **Wiki map:** ${Object.keys(wikiMap).length} channel(s)`
         ].join("\n"),
-        { id: "wikimap", label: "Wiki map", emoji: "🗺️", style: ButtonStyle.Secondary }
+        { id: "wikiconfig", label: "Wiki configuration", emoji: "🗺️", style: ButtonStyle.Secondary }
     ));
 
     // 3. Commands (+ Commands)
@@ -238,12 +241,9 @@ function buildPanel(guild, note = null) {
         container.addActionRowComponents(new ActionRowBuilder().addComponents(featureRow));
     }
 
-    // Wiki management + import/export sit below everything else.
+    // Import/export sit below everything else.
     container.addActionRowComponents(
         new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}addwiki`).setLabel("Add wiki").setEmoji("➕").setStyle(ButtonStyle.Secondary),
-            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}removewiki`).setLabel("Remove wiki").setEmoji("➖").setStyle(ButtonStyle.Secondary),
-            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}defaultwiki`).setLabel("Default wiki").setEmoji("🎯").setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(EXPORT_ID).setLabel("Export config").setEmoji("📤").setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(`${EDIT_PREFIX}import`).setLabel("Import config").setEmoji("📥").setStyle(ButtonStyle.Secondary)
         )
@@ -559,6 +559,25 @@ function buildModal(type, guild) {
             ),
             new LabelBuilder().setLabel("Talk page watcher channel ID").setTextInputComponent(
                 textInput({ id: "talkChannelId", value: getWatcherChannel(guild.id, "talk") || "" })
+            ),
+            new LabelBuilder().setLabel("Deletion check interval (minutes)").setTextInputComponent(
+                textInput({ id: "deletionIntervalMinutes", value: String(Math.round(getWatcherInterval(guild.id, "deletion") / 60000)) })
+            ),
+            new LabelBuilder().setLabel("Talk check interval (minutes)").setTextInputComponent(
+                textInput({ id: "talkIntervalMinutes", value: String(Math.round(getWatcherInterval(guild.id, "talk") / 60000)) })
+            ),
+            new LabelBuilder().setLabel("Talk pages to watch").setStringSelectMenuComponent(
+                new StringSelectMenuBuilder()
+                    .setCustomId("talkWikis")
+                    .setPlaceholder("Wikis (empty = default wiki)")
+                    .setMinValues(0)
+                    .setMaxValues(Math.min(25, Object.keys(catalogue).length))
+                    .setRequired(false)
+                    .addOptions(Object.entries(catalogue).slice(0, 25).map(([key, wiki]) => ({
+                        label: String(wiki.name).slice(0, 100),
+                        value: key,
+                        default: getTalkWikis(guild.id).includes(key)
+                    })))
             )
         );
     } else if (type === "upload") {
@@ -578,7 +597,7 @@ function buildModal(type, guild) {
             )
         );
     } else if (type === "tracker") {
-        const tracker = getTrackerConfig();
+        const tracker = getTrackerConfig(guild.id);
         modal.setTitle("Tracker").addLabelComponents(
             new LabelBuilder().setLabel("Role ID to ping").setTextInputComponent(
                 textInput({ id: "roleId", value: getServerConfig(guild.id).trackerRoleId || "" })
@@ -597,7 +616,16 @@ function buildModal(type, guild) {
             )
         );
     } else if (type === "eventtracker") {
-        const event = getEventTrackerConfig();
+        const event = getEventTrackerConfig(guild.id);
+        const savedEvent = getServerConfig(guild.id).eventTracker || {};
+        const advanced = JSON.stringify({
+            roleId: savedEvent.roleId || "",
+            distribution: savedEvent.distribution || {},
+            createDiscordEvents: event.createDiscordEvents ?? false,
+            fetchRetryAttempts: event.fetchRetryAttempts ?? 3,
+            requestStaggerMs: event.requestStaggerMs ?? 750,
+            maxPages: event.maxPages ?? 10
+        }, null, 2);
         modal.setTitle("Event tracker").addLabelComponents(
             new LabelBuilder().setLabel("Visibility (public/private)").setTextInputComponent(
                 textInput({ id: "visibility", value: String(event.visibility || "public") })
@@ -611,8 +639,8 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("Check interval (minutes)").setTextInputComponent(
                 textInput({ id: "intervalMinutes", value: String(Math.round((event.intervalMs || 0) / 60000)) })
             ),
-            new LabelBuilder().setLabel("Max pages per poll").setTextInputComponent(
-                textInput({ id: "maxPages", value: String(event.maxPages || "") })
+            new LabelBuilder().setLabel("Advanced (JSON)").setDescription("roleId, distribution, createDiscordEvents, fetchRetryAttempts, requestStaggerMs, maxPages").setTextInputComponent(
+                textInput({ id: "advanced", value: advanced, style: TextInputStyle.Paragraph })
             )
         );
     } else if (type === "cosmetic") {
@@ -621,34 +649,13 @@ function buildModal(type, guild) {
                 textInput({ id: "cosmeticWiki", value: getServerConfig(guild.id).cosmeticWiki || "untitled-tag-game" })
             )
         );
-    } else if (type === "addwiki") {
-        modal.setTitle("Add wikis").addComponents(
-            new TextDisplayBuilder().setContent(
-                "Add one or more wikis as JSON. Each key is the wiki key; `name`, `baseUrl`, `apiEndpoint` and `articlePath` are required. `prefix` (defaults to the key) and `emoji` (a custom emoji ID) are optional."
-            )
-        ).addLabelComponents(
-            new LabelBuilder().setLabel("Wikis (JSON)").setTextInputComponent(
-                textInput({ id: "wikiJson", value: ADD_WIKI_PREFILL, style: TextInputStyle.Paragraph })
-            ),
-            new LabelBuilder().setLabel("Set as default wiki").setCheckboxComponent(
-                new CheckboxBuilder().setCustomId("setDefault")
-            )
-        );
-    } else if (type === "removewiki") {
-        modal.setTitle("Remove a wiki").addComponents(
-            new TextDisplayBuilder().setContent(`Wiki keys:\n${formatWikiKeyList(guild.id)}`.slice(0, 4000))
-        ).addLabelComponents(
-            new LabelBuilder().setLabel("Wiki keys to remove (comma separated)").setTextInputComponent(
-                textInput({ id: "wikiKey" })
-            )
-        );
-    } else if (type === "defaultwiki") {
-        modal.setTitle("Default wiki").addLabelComponents(
-            new LabelBuilder().setLabel("Default wiki preset").setStringSelectMenuComponent(
+    } else if (type === "wikiconfig") {
+        modal.setTitle("Wiki configuration").addLabelComponents(
+            new LabelBuilder().setLabel("Default wiki").setStringSelectMenuComponent(
                 new StringSelectMenuBuilder()
                     .setCustomId("defaultWiki")
                     .setPlaceholder("Choose a wiki")
-                    .setRequired(true)
+                    .setRequired(false)
                     .addOptions((enabledWikis.length ? enabledWikis : Object.keys(catalogue)).slice(0, 25).map(key => {
                         const wikiUrl = String(catalogue[key]?.baseUrl || "")
                             .replace(/^https?:\/\//i, "")
@@ -663,6 +670,18 @@ function buildModal(type, guild) {
                             default: key === defaultWiki
                         };
                     }))
+            ),
+            new LabelBuilder().setLabel("Wiki map").setDescription("One per line: ID: wiki-key, (quotes and commas optional)").setTextInputComponent(
+                textInput({ id: "wikiMap", value: formatWikiMap(getServerWikiMap(guild.id)), style: TextInputStyle.Paragraph })
+            ),
+            new LabelBuilder().setLabel("Add wikis (JSON)").setDescription("name, baseUrl, apiEndpoint, articlePath required; prefix/emoji optional").setTextInputComponent(
+                textInput({ id: "wikiJson", value: ADD_WIKI_PREFILL, style: TextInputStyle.Paragraph })
+            ),
+            new LabelBuilder().setLabel("Set first added wiki as default").setCheckboxComponent(
+                new CheckboxBuilder().setCustomId("setDefault")
+            ),
+            new LabelBuilder().setLabel("Remove wiki keys (comma separated)").setTextInputComponent(
+                textInput({ id: "wikiKey" })
             )
         );
     } else if (type === "export") {
@@ -678,19 +697,6 @@ function buildModal(type, guild) {
                     }))
                 })
             )
-        );
-    } else if (type === "wikimap") {
-        modal.setTitle("Wiki map").addLabelComponents(
-            new LabelBuilder()
-                .setLabel("Channel/category ID to wiki key")
-                .setDescription("One per line: ID: wiki-key, (quotes and commas optional)")
-                .setTextInputComponent(
-                    textInput({
-                        id: "wikiMap",
-                        value: formatWikiMap(getServerWikiMap(guild.id)),
-                        style: TextInputStyle.Paragraph
-                    })
-                )
         );
     } else if (type === "import") {
         modal.setTitle("Import configuration").addLabelComponents(
@@ -726,6 +732,123 @@ function replyError(interaction, content) {
 
 function replySaveError(interaction) {
     return replyError(interaction, "Could not save your settings. Please try again later.");
+}
+
+// --- wiki configuration helpers (shared by the combined modal) ---
+
+function applyWikiMapValue(guildId, value) {
+    const parsed = parseWikiMap(value);
+    if (parsed.error) return { error: parsed.error };
+    const catalogue = getServerWikis(guildId);
+    const unknown = [...new Set(Object.values(parsed.map).filter(key => !catalogue[key]))];
+    if (unknown.length > 0) {
+        return { error: `Unknown wiki key(s): ${unknown.map(key => `\`${key}\``).join(", ")}. Add them with Add wiki first.` };
+    }
+    return setWikiMap(guildId, parsed.map)
+        ? { note: "Wiki map saved." }
+        : { error: "Could not save your settings. Please try again later." };
+}
+
+function applyNewWikis(guildId, raw, setDefault) {
+    const parsedResult = parseJsonFragment(raw);
+    if (parsedResult.error) return { error: parsedResult.error };
+
+    const parsed = parsedResult.value;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { error: "The JSON must be an object of wikiKey: { ... }." };
+    }
+    // Drop the example entry when it was submitted unchanged.
+    if (JSON.stringify(parsed["example-wiki"]) === JSON.stringify(ADD_WIKI_TEMPLATE["example-wiki"])) {
+        delete parsed["example-wiki"];
+    }
+    const entries = Object.entries(parsed);
+    if (entries.length === 0) return {};
+
+    let requestedDefault = entries.find(([, wiki]) => wiki && wiki.default === true)?.[0] || null;
+    const catalogue = getServerWikis(guildId);
+    const usedPrefixes = new Set(Object.values(catalogue).map(wiki => String(wiki.prefix || "").toLowerCase()));
+
+    for (const [key, wiki] of entries) {
+        if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(key)) {
+            return { error: `Invalid wiki key \`${key}\`: use lowercase letters, numbers or dashes.` };
+        }
+        if (WIKIS[key]) {
+            return { error: `\`${key}\` is a built-in preset and cannot be changed from /admin.` };
+        }
+        if (!wiki || typeof wiki !== "object" || Array.isArray(wiki)) {
+            return { error: `\`${key}\` must be an object.` };
+        }
+        if (typeof wiki.name !== "string" || !wiki.name.trim()) {
+            return { error: `\`${key}\` needs a name.` };
+        }
+        const baseUrl = String(wiki.baseUrl || "").trim().replace(/\/+$/, "");
+        const apiEndpoint = String(wiki.apiEndpoint || "").trim();
+        let articlePath = String(wiki.articlePath || "").trim();
+        if (articlePath && !articlePath.endsWith("/")) articlePath += "/";
+        if (![baseUrl, apiEndpoint, articlePath].every(isHttpUrl)) {
+            return { error: `\`${key}\`: baseUrl, apiEndpoint and articlePath must be http(s) URLs.` };
+        }
+        const prefix = typeof wiki.prefix === "string" && wiki.prefix.trim() ? wiki.prefix.trim() : key;
+        if (usedPrefixes.has(prefix.toLowerCase())) {
+            return { error: `The prefix \`${prefix}\` is already used by another wiki in this server.` };
+        }
+        usedPrefixes.add(prefix.toLowerCase());
+        wiki.baseUrl = baseUrl;
+        wiki.apiEndpoint = apiEndpoint;
+        wiki.articlePath = articlePath;
+        wiki.prefix = prefix;
+    }
+
+    let added = 0;
+    const addedKeys = [];
+    for (const [key, wiki] of entries) {
+        if (!setCustomWiki(guildId, key, {
+            name: wiki.name.trim(),
+            baseUrl: wiki.baseUrl,
+            apiEndpoint: wiki.apiEndpoint,
+            articlePath: wiki.articlePath,
+            prefix: wiki.prefix,
+            game: typeof wiki.game === "string" && wiki.game.trim() ? wiki.game.trim() : "Custom",
+            ...(typeof wiki.emoji === "string" && wiki.emoji.trim() ? { emoji: wiki.emoji.trim() } : {})
+        })) {
+            return { error: "Could not save your settings. Please try again later.", changed: added > 0 };
+        }
+        added++;
+        addedKeys.push(key);
+    }
+
+    if (setDefault && !requestedDefault && addedKeys.length > 0) requestedDefault = addedKeys[0];
+    if (requestedDefault && !setServerOverrides(guildId, { defaultWiki: requestedDefault })) {
+        return { error: "Could not save your settings. Please try again later.", changed: added > 0 };
+    }
+
+    return { note: `Added ${added} wiki${added === 1 ? "" : "s"}.`, changed: added > 0 };
+}
+
+function applyRemovedWikis(guildId, rawValue) {
+    const keys = [...new Set(String(rawValue || "")
+        .split(",")
+        .map(key => key.trim().toLowerCase())
+        .filter(Boolean))];
+
+    if (keys.length === 0) return { error: "At least one wiki key is required." };
+
+    const catalogue = getServerWikis(guildId);
+    const alreadyRemoved = getRemovedWikiKeys(guildId);
+    const problems = [];
+    for (const key of keys) {
+        if (alreadyRemoved.includes(key)) problems.push(`\`${key}\` is already removed`);
+        else if (!catalogue[key]) problems.push(`\`${key}\` does not exist`);
+    }
+    if (problems.length > 0) {
+        return { error: `${problems.join("\n")}\n${formatWikiKeyList(guildId)}` };
+    }
+
+    const removed = keys.filter(key => removeWiki(guildId, key));
+    return {
+        note: removed.length > 0 ? `Removed ${removed.length} wiki${removed.length === 1 ? "" : "s"}.` : null,
+        changed: removed.length > 0
+    };
 }
 
 async function handleAdminModal(interaction) {
@@ -771,6 +894,8 @@ async function handleAdminModal(interaction) {
         const features = {};
         for (const name of getAvailableFeatures(guildId)) features[name] = selected.includes(name);
         saveOk = setServerOverrides(guildId, { features });
+        // /upload is only registered while the uploads feature is on.
+        registrationChanged = true;
     } else if (type === "speedrun") {
         const selected = interaction.fields.getCheckboxGroup("speedrun");
         const speedrunPresets = getAvailableSpeedrunPresets(guildId).filter(name => selected.includes(name));
@@ -786,15 +911,23 @@ async function handleAdminModal(interaction) {
     } else if (type === "watchers") {
         const deletionChannelId = interaction.fields.getTextInputValue("deletionChannelId").trim();
         const talkChannelId = interaction.fields.getTextInputValue("talkChannelId").trim();
+        const deletionInterval = Number(interaction.fields.getTextInputValue("deletionIntervalMinutes"));
+        const talkInterval = Number(interaction.fields.getTextInputValue("talkIntervalMinutes"));
+        const talkWikis = interaction.fields.getStringSelectValues("talkWikis");
         if (
             (deletionChannelId && !/^\d{17,20}$/.test(deletionChannelId)) ||
             (talkChannelId && !/^\d{17,20}$/.test(talkChannelId))
         ) {
             errorMessage = "Channel IDs must be numeric Discord IDs (right-click a channel → Copy ID).";
+        } else if (!(deletionInterval > 0) || !(talkInterval > 0)) {
+            errorMessage = "Check intervals must be positive numbers of minutes.";
         } else {
             saveOk = setServerOverrides(guildId, {
                 deletionChannelId: deletionChannelId || null,
-                talkChannelId: talkChannelId || null
+                talkChannelId: talkChannelId || null,
+                deletionCheckIntervalMs: deletionInterval * 60000,
+                talkCheckIntervalMs: talkInterval * 60000,
+                talkWikis: talkWikis.length > 0 ? talkWikis : null
             });
         }
     } else if (type === "upload") {
@@ -845,22 +978,39 @@ async function handleAdminModal(interaction) {
         const lookaheadDays = Number(interaction.fields.getTextInputValue("lookaheadDays"));
         const graceDays = Number(interaction.fields.getTextInputValue("graceDays"));
         const intervalMinutes = Number(interaction.fields.getTextInputValue("intervalMinutes"));
-        const maxPages = Number(interaction.fields.getTextInputValue("maxPages"));
+        const advancedResult = parseJsonFragment(interaction.fields.getTextInputValue("advanced"));
+        const advanced = advancedResult.value || {};
 
         if (!["public", "private"].includes(visibility)) {
             errorMessage = "Visibility must be `public` or `private`.";
-        } else if (!(lookaheadDays > 0) || !(intervalMinutes > 0) || !(maxPages > 0) || !(graceDays >= 0)) {
-            errorMessage = "Look-ahead, interval and max pages must be positive; grace may be 0.";
+        } else if (!(lookaheadDays > 0) || !(intervalMinutes > 0) || !(graceDays >= 0)) {
+            errorMessage = "Look-ahead and interval must be positive; grace may be 0.";
+        } else if (advancedResult.error) {
+            errorMessage = advancedResult.error;
+        } else if (advanced.roleId && !/^\d{17,20}$/.test(String(advanced.roleId))) {
+            errorMessage = "roleId must be a numeric Discord role ID.";
+        } else if (advanced.distribution !== undefined && (!advanced.distribution || typeof advanced.distribution !== "object" || Array.isArray(advanced.distribution))) {
+            errorMessage = "distribution must be an object like { \"channelId\": [\"universeId\"] }.";
         } else {
-            saveOk = setServerOverrides(guildId, {
-                eventTracker: {
-                    visibility,
-                    lookaheadDays,
-                    pastEventGraceDays: graceDays,
-                    intervalMs: intervalMinutes * 60000,
-                    maxPages
+            const patch = {
+                visibility,
+                lookaheadDays,
+                pastEventGraceDays: graceDays,
+                intervalMs: intervalMinutes * 60000
+            };
+            if (advanced.roleId !== undefined) patch.roleId = String(advanced.roleId) || null;
+            if (advanced.distribution !== undefined) patch.distribution = advanced.distribution;
+            if (advanced.createDiscordEvents !== undefined) patch.createDiscordEvents = Boolean(advanced.createDiscordEvents);
+            for (const key of ["fetchRetryAttempts", "requestStaggerMs", "maxPages"]) {
+                if (advanced[key] === undefined) continue;
+                const value = Number(advanced[key]);
+                if (!Number.isFinite(value) || value < 0) {
+                    errorMessage = `${key} must be a non-negative number.`;
+                    break;
                 }
-            });
+                patch[key] = value;
+            }
+            if (!errorMessage) saveOk = setServerOverrides(guildId, { eventTracker: patch });
         }
     } else if (type === "cosmetic") {
         const key = interaction.fields.getTextInputValue("cosmeticWiki").trim().toLowerCase();
@@ -995,6 +1145,41 @@ async function handleAdminModal(interaction) {
                 }
             }
         }
+    } else if (type === "wikiconfig") {
+        const notes = [];
+        const errors = [];
+
+        const defaultKey = interaction.fields.getStringSelectValues("defaultWiki")[0];
+        if (defaultKey) {
+            if (setServerOverrides(guildId, { defaultWiki: defaultKey })) notes.push(`Default wiki set to \`${defaultKey}\`.`);
+            else errors.push("Could not save the default wiki.");
+        }
+
+        const mapValue = interaction.fields.getTextInputValue("wikiMap").trim();
+        if (mapValue) {
+            const result = applyWikiMapValue(guildId, mapValue);
+            if (result.error) errors.push(result.error);
+            if (result.note) notes.push(result.note);
+        }
+
+        const addValue = interaction.fields.getTextInputValue("wikiJson").trim();
+        if (addValue && addValue !== ADD_WIKI_PREFILL) {
+            const result = applyNewWikis(guildId, addValue, interaction.fields.getCheckbox("setDefault"));
+            if (result.error) errors.push(result.error);
+            if (result.note) notes.push(result.note);
+            if (result.changed) registrationChanged = true;
+        }
+
+        const removeValue = interaction.fields.getTextInputValue("wikiKey").trim();
+        if (removeValue) {
+            const result = applyRemovedWikis(guildId, removeValue);
+            if (result.error) errors.push(result.error);
+            if (result.note) notes.push(result.note);
+            if (result.changed) registrationChanged = true;
+        }
+
+        if (errors.length > 0) errorMessage = errors.join("\n");
+        else successNote = notes.join(" ") || "Wiki configuration saved.";
     } else if (type === "export") {
         const selected = interaction.fields.getCheckboxGroup("exportSections");
         const saved = getSavedConfig(guildId);

@@ -23,6 +23,8 @@ const {
     isWikiEnabled,
     applyServerProfile,
     captureServerProfile,
+    archiveServerConfig,
+    restoreServerConfig,
     startConfigBackups
 } = require("./functions/serverConfig.js");
 
@@ -89,23 +91,32 @@ client.once("ready", async () => {
         console.error("Failed to register commands:", err);
     }
 
-    // Capture whatever Discord still has (after a redeploy that lost data),
-    // then apply the per-server profile from config.js / data/server-config.json.
+    // Capture whatever Discord still has after a redeploy so the panel knows
+    // about it. The profile is not re-applied on startup: Discord already keeps
+    // it, and re-uploading avatars hits the avatar rate limit.
     for (const guild of client.guilds.cache.values()) {
         captureServerProfile(guild);
-        applyServerProfile(guild).catch(err =>
-            console.warn(`Failed to apply server profile in ${guild.name}:`, err.message)
-        );
     }
 });
 
 client.on("guildCreate", guild => {
+    if (restoreServerConfig(guild.id)) {
+        console.log(`Restored archived settings for ${guild.name || guild.id}.`);
+    }
     syncGuildCommands(guild).catch(err =>
         console.error(`Failed to register commands in ${guild.name}:`, err)
     );
     applyServerProfile(guild).catch(err =>
         console.warn(`Failed to apply server profile in ${guild.name}:`, err.message)
     );
+});
+
+client.on("guildDelete", guild => {
+    // A Discord outage marks the guild unavailable; it was not removed.
+    if ("available" in guild && !guild.available) return;
+    if (archiveServerConfig(guild.id)) {
+        console.log(`Archived saved settings for ${guild.name || guild.id}.`);
+    }
 });
 
 // Events

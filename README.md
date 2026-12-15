@@ -52,7 +52,7 @@
 | --- | --- |
 | `BOT_NAME` | Optional display name. If empty or omitted, the bot’s Discord name is used. |
 | `WIKIS` | Defines the supported wikis. Each entry contains the wiki name, MediaWiki API endpoint, article URL, message prefix, optional emoji, and optionally `default: true`. |
-| `WIKI_MAP` | Optional map of Discord channel or category IDs to wiki keys. Without a channel/category match, the wiki marked `default: true` is used. If none is marked, the first wiki is used. A server can replace its map with the **Wiki map** editor in `/admin`. |
+| `WIKI_MAP` | Optional map of Discord channel or category IDs to wiki keys. Without a channel/category match, the wiki marked `default: true` is used. If none is marked, the first wiki is used. A server can replace its map with the **Wiki configuration** editor in `/admin`. |
 | `COMMANDS` | Enables or disables slash commands globally. Set a command to `false` to prevent registration. Available commands are `speedrun`, `contribs`, `wiki`, `parse`, `user`, `random`, `cosmetic`, `admin`, and `upload`. `/upload` is registered only in `UPLOAD.guildId` and `/cosmetic` only in `COSMETIC.guildId`. |
 | `FEATURES` | Defaults for background features: `inlineText`, `visitTracker`, `eventTracker`, `discordEvents`, `deletionWatch`, `talkWatch`, and `uploads`. Servers override them with `editMe` or `/admin`. The Roblox trackers default to `false`. |
 | `SPEEDRUN_PRESETS` | Groups the `/speedrun` subcommands into presets (`CONECORP` = `sb64`/`sr`/`abj`, `untitled tag game` = `utg`/`ufg`). Servers can enable or disable each preset. |
@@ -95,9 +95,7 @@ The panel shows the server’s current nickname, bio, profile picture, banner, e
 - **Upload** — upload limits and expiry (`UPLOAD` equivalent), shown in the upload server.
 - **Tracker** — Roblox visit tracker: ping role, milestone interval, ping-after and batch window, and the channel/universe distribution.
 - **Event tracker** — visibility, look-ahead, grace period, check interval and max pages.
-- **Add wiki / Remove wiki** — adds or removes a custom wiki preset for this server (key, name, base URL, API endpoint, article path). Custom wikis appear in the wiki selectors and in the `wiki` option of the commands.
-- **Wiki map** — a multiline editor for the channel/category → wiki map, kept in the `"ID": "WIKI ID",` format. Invalid syntax or unknown wiki keys are rejected with an ephemeral error.
-- **Wiki selectors** — multi-select for the enabled wiki presets and a single-select for the default one.
+- **Wiki configuration** — one modal combining: the default wiki select, the multiline wiki map (`ID: wiki-key,` per line, quotes/commas optional), adding one or more wikis as JSON (indented fragments and unquoted keys accepted; `prefix`/`emoji` optional), a checkbox to make the first added wiki the default, and a comma-separated list of wiki keys to remove. Invalid syntax or unknown wiki keys are rejected with an ephemeral error.
 
 Server-locked features only show their buttons and checkbox options in the server where they can run: upload and the watchers in `UPLOAD.guildId`, the trackers and Discord events in `TRACKER.guildId`, and `/cosmetic` plus the untitled tag game preset in `COSMETIC.guildId`.
 
@@ -105,11 +103,11 @@ Every panel action is acknowledged immediately, so Discord never shows “Bot di
 
 Settings are stored in `data/server-config.json` (gitignored). Precedence is: values saved with `/admin` → `editMe[serverId]` → `editMe.default` → global settings in `config.js`.
 
-Writes are atomic (temp file + rename), so a crash can’t leave a half-written file. On startup and every 12 hours (`CONFIG_BACKUP.intervalMs`) the file is copied into `backups/`, keeping the newest `CONFIG_BACKUP.retention` copies (30 by default). If `data/server-config.json` is missing or corrupt, the newest readable backup is restored automatically. If a save fails, `/admin` replies with an ephemeral error asking you to try again later instead of silently dropping the change.
+Writes are atomic (temp file + rename), so a crash can’t leave a half-written file. On startup and every 12 hours (`CONFIG_BACKUP.intervalMs`) the file is copied into `backups/`, keeping the newest `CONFIG_BACKUP.retention` copies (30 by default). If `data/server-config.json` is missing or corrupt, the newest readable backup is restored automatically. If a save fails, `/admin` replies with an ephemeral error asking you to try again later instead of silently dropping the change. When the bot is removed from a server, that server's settings are archived to `data/archive/` and restored automatically if the bot is added back.
 
 ### Setting up a new server
 
-A newly added server is not set up yet: only `/admin` is registered there. Run `/admin`, enable at least one wiki (or add one with **Add wiki**) and save; the rest of the commands are then registered for that server.
+A newly added server is not set up yet: only `/admin` is registered there. Run `/admin`, enable at least one wiki (or add one with **Wiki configuration**) and save; the rest of the commands are then registered for that server.
 
 ### Exporting and importing
 

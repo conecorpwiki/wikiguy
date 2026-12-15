@@ -32,14 +32,12 @@ const { fetch } = require("../functions/utils.js");
 const { getUserProfile } = require("../functions/user.js");
 const { getBotName } = require("./name.js");
 const {
-    WIKIS,
-    TALK_CHECK_INTERVAL_MS,
     TALK_WIKI,
     UPLOAD
 } = require("../config.js");
 const { getServerFeature } = require("../functions/serverConfig.js");
 
-const { getServerWiki, getWatcherChannel } = require("../functions/serverConfig.js");
+const { getServerWiki, getWatcherChannel, getWatcherInterval, getTalkWikis } = require("../functions/serverConfig.js");
 const { resolveStateFile } = require("../functions/monitorState.js");
 
 // MediaWiki convention: even namespaces are subject pages, odd ones are their
@@ -67,12 +65,6 @@ const MONTHS = [
 ];
 
 const getBotUserAgent = () => `${getBotName()} Discord bot`;
-
-function getDefaultWiki() {
-    return getServerWiki(UPLOAD?.guildId, TALK_WIKI)
-        || Object.values(WIKIS).find(wiki => wiki.default)
-        || Object.values(WIKIS)[0];
-}
 
 function getTalkChannelId() {
     return getWatcherChannel(UPLOAD?.guildId, "talk");
@@ -174,7 +166,7 @@ function sectionNameFromSummary(change) {
     return decodeEntities(match[1]).replace(/\s+/g, " ").trim() || null;
 }
 
-function buildRecentChangesParams(state, namespaces) {
+function buildRecentChangesParams(state, namespaces, sinceMs = null) {
     const ids = Array.isArray(namespaces) && namespaces.length
         ? namespaces
         : FALLBACK_TALK_NAMESPACES;
@@ -192,18 +184,15 @@ function buildRecentChangesParams(state, namespaces) {
     // from rcstart up to now. Using rcdir=older here would walk backwards from
     // that bound into months-old history instead of the recent window.
     let startMs = Date.now() - FRESH_DEPLOYMENT_WINDOW_MS;
-    if (!state.fresh) {
-        const last = Date.parse(state.lastCheck);
-        if (Number.isFinite(last)) startMs = last - OVERLAP_MS;
-    }
+    if (Number.isFinite(sinceMs)) startMs = sinceMs;
     params.set("rcstart", new Date(startMs).toISOString());
     params.set("rcdir", "newer");
     return params;
 }
 
-async function getNewTopicChanges(wikiConfig, state) {
+async function getNewTopicChanges(wikiConfig, wikiKey, state, sinceMs = null) {
     const namespaces = await getTalkNamespaces(wikiConfig);
-    const params = buildRecentChangesParams(state, namespaces);
+    const params = buildRecentChangesParams(state, namespaces, sinceMs);
 
     const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
         headers: { "User-Agent": getBotUserAgent() },
@@ -214,7 +203,11 @@ async function getNewTopicChanges(wikiConfig, state) {
     const processed = new Set(state.processedIds);
     return (json.query?.recentchanges || [])
         .filter(isNewTopic)
-        .filter(change => !processed.has(String(change.rcid)))
+        .filter(change => {
+            if (processed.has(`${wikiKey}:${change.rcid}`)) return false;
+            // State saved before multi-wiki support has plain IDs (old default wiki).
+            return !(wikiKey === TALK_WIKI && processed.has(String(change.rcid)));
+        })
         .sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
 }
 
@@ -724,23 +717,31 @@ function displayPageName(pageTitle) {
 // --- MAIN CHECK ---
 
 async function checkForNewTopics(client) {
-    const wikiConfig = getDefaultWiki();
-    if (!wikiConfig) {
+    const wikiKeys = getTalkWikis(UPLOAD?.guildId);
+    if (wikiKeys.length === 0) {
         console.error("talkWatch: no wiki configured, skipping check.");
         return;
     }
 
     const state = loadState();
-    let changes;
-    try {
-        changes = await getNewTopicChanges(wikiConfig, state);
-    } catch (err) {
-        console.error("talkWatch: failed to fetch recent changes:", err.message);
-        return;
+    // One shared time window for every watched wiki.
+    const lastCheckMs = Date.parse(state.lastCheck);
+    const sinceMs = !state.fresh && Number.isFinite(lastCheckMs) ? lastCheckMs - OVERLAP_MS : null;
+
+    const pending = [];
+    for (const wikiKey of wikiKeys) {
+        const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
+        if (!wikiConfig) continue;
+        try {
+            const changes = await getNewTopicChanges(wikiConfig, wikiKey, state, sinceMs);
+            if (changes.length) pending.push({ wikiKey, wikiConfig, changes });
+        } catch (err) {
+            console.error(`talkWatch: failed to fetch recent changes for ${wikiKey}:`, err.message);
+        }
     }
     state.lastCheck = new Date().toISOString();
 
-    if (!changes.length) {
+    if (!pending.length) {
         saveState(state);
         return;
     }
@@ -756,6 +757,7 @@ async function checkForNewTopics(client) {
         return;
     }
 
+    for (const { wikiKey, wikiConfig, changes } of pending) {
     for (const change of changes) {
         const sectionName = sectionNameFromSummary(change);
         if (!sectionName) continue;
@@ -788,13 +790,14 @@ async function checkForNewTopics(client) {
                 allowedMentions: { parse: [] },
             });
 
-            state.processedIds.push(String(change.rcid));
+            state.processedIds.push(`${wikiKey}:${change.rcid}`);
             state.processedIds = state.processedIds.slice(-MAX_PROCESSED_IDS);
             saveState(state);
         } catch (err) {
             // Leave the change unprocessed so the next check can retry it.
             console.error(`talkWatch: failed to post topic "${sectionName}" on ${change.title}:`, err.message);
         }
+    }
     }
 
     saveState(state);
@@ -805,12 +808,20 @@ function startTalkWatch(client) {
         console.warn("talkWatch: TALK_CHANNEL_ID is not set, watcher disabled.");
         return;
     }
-    const intervalMs = TALK_CHECK_INTERVAL_MS || 5 * 60 * 1000;
-    if (getServerFeature(UPLOAD?.guildId, "talkWatch")) checkForNewTopics(client);
-    setInterval(() => {
-        if (getServerFeature(UPLOAD?.guildId, "talkWatch")) checkForNewTopics(client);
-    }, intervalMs);
-    console.log(`talkWatch: watching talk namespaces (except User talk, Blog talk and User blog talk) every ${Math.round(intervalMs / 1000)}s.`);
+    // Reschedules itself so /admin interval changes apply without a restart.
+    const loop = async () => {
+        if (getServerFeature(UPLOAD?.guildId, "talkWatch")) {
+            try {
+                await checkForNewTopics(client);
+            } catch (error) {
+                console.error("talkWatch: check failed:", error.message);
+            }
+        }
+        const delay = Math.max(60 * 1000, Number(getWatcherInterval(UPLOAD?.guildId, "talk")) || 5 * 60 * 1000);
+        setTimeout(loop, delay);
+    };
+    loop();
+    console.log("talkWatch: watching talk namespaces (except User talk, Blog talk and User blog talk).");
 }
 
 module.exports = {
