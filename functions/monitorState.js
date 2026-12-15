@@ -25,6 +25,8 @@ function resolveStateFile(name, legacyNames = []) {
                 }
             } catch (error) {
                 console.warn(`Could not move ${legacy} to monitor/${name}:`, error.message);
+                // Keep using the readable legacy file instead of starting fresh.
+                return oldPath;
             }
             break;
         }

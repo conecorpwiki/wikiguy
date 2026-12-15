@@ -107,7 +107,7 @@ Writes are atomic (temp file + rename), so a crash can’t leave a half-written 
 
 ### Setting up a new server
 
-A newly added server is not set up yet: only `/admin` is registered there. Run `/admin`, enable at least one wiki (or add one with **Wiki configuration**) and save; the rest of the commands are then registered for that server.
+A newly added server is not set up yet: only `/admin` is registered there. Run `/admin`, pick and save a default wiki in **Wiki configuration** (or add a custom wiki there), then save; built-in wikis are already enabled when no wiki list has been saved. Setup registers only the commands that are enabled — enable the others you want in the **Commands** modal.
 
 ### Exporting and importing
 

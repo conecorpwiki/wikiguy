@@ -282,8 +282,7 @@ const allCommands = [
         description: 'Configure the bot for this server',
         integrationTypes: [0],
         contexts: [0],
-        // MANAGE_SERVER (Manage Guild)
-        defaultMemberPermissions: '32',
+        // Visible to everyone; the handler checks MANAGE_SERVER + the allowlist.
         options: []
     }
 ];
@@ -362,7 +361,8 @@ function applyWikiChoices(options, wikiChoices) {
 function scopeCommand(command, dm) {
     return {
         ...command,
-        integrationTypes: [0],
+        // Private channels need user installation; guild registration stays guild-only.
+        integrationTypes: dm ? [0, 1] : [0],
         contexts: dm ? [1, 2] : [0]
     };
 }
@@ -384,6 +384,8 @@ function buildGuildCommands(guildId) {
         command.options = applyWikiChoices(command.options, wikiChoices);
         if (command.name === 'speedrun') {
             command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(guildId, option.name));
+            // Discord rejects a command with no options left.
+            if (command.options.length === 0) continue;
         }
         list.push(scopeCommand(command, false));
     }
@@ -410,6 +412,7 @@ function buildDmCommands() {
         command.options = applyWikiChoices(command.options, wikiChoices);
         if (command.name === 'speedrun') {
             command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(null, option.name));
+            if (command.options.length === 0) continue;
         }
         list.push(scopeCommand(command, true));
     }

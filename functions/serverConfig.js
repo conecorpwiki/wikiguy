@@ -48,6 +48,28 @@ const GUILD_LOCKED_SPEEDRUN_PRESETS = {
 
 let saved = {};
 
+// Another instance (or an external edit) may change the data file. Re-read it
+// when its modification time changed instead of serving a stale memory copy.
+let lastMtime = null;
+let lastMtimeCheck = 0;
+
+function reloadIfChanged() {
+    const now = Date.now();
+    if (now - lastMtimeCheck < 1000) return;
+    lastMtimeCheck = now;
+    try {
+        const mtime = fs.statSync(STATE_PATH).mtimeMs;
+        if (mtime === lastMtime) return;
+        const parsed = readJson(STATE_PATH);
+        saved = parsed && typeof parsed === "object" ? parsed : {};
+        lastMtime = mtime;
+    } catch (error) {
+        if (error.code !== "ENOENT") {
+            console.warn("Could not reload data/server-config.json:", error.message);
+        }
+    }
+}
+
 function readJson(file) {
     return JSON.parse(fs.readFileSync(file, "utf8"));
 }
@@ -196,6 +218,7 @@ function deepMerge(base, override) {
 
 // config.js defaults -> editMe.default -> editMe[guildId] -> saved /admin values
 function getServerConfig(guildId) {
+    reloadIfChanged();
     const id = guildId ? String(guildId) : null;
     let config = editMe?.default || {};
     if (id && editMe?.[id]) config = deepMerge(config, editMe[id]);
@@ -204,6 +227,7 @@ function getServerConfig(guildId) {
 }
 
 function getSavedConfig(guildId) {
+    reloadIfChanged();
     const id = guildId ? String(guildId) : null;
     return id && saved[id] ? saved[id] : {};
 }
@@ -217,6 +241,7 @@ function isServerConfigured(guildId) {
 
 function setServerOverrides(guildId, patch) {
     if (!guildId) return false;
+    reloadIfChanged();
     const id = String(guildId);
     const next = { ...saved, [id]: deepMerge(saved[id] || {}, patch) };
     try {
@@ -232,6 +257,7 @@ function setServerOverrides(guildId, patch) {
 
 function resetServerOverrides(guildId) {
     if (!guildId) return false;
+    reloadIfChanged();
     const id = String(guildId);
     const next = { ...saved };
     delete next[id];

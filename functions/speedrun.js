@@ -353,13 +353,18 @@ async function handleSpeedrunRequest(interaction, gameKey, categoryId, levelId =
         leaderboardSection.addTextDisplayComponents([new TextDisplayBuilder().setContent(description)]);
 
         const wikiConfig = getServerWiki(interaction.guildId, GAME_WIKI_MAP[gameKey]);
+        let thumbnailUrl = null;
         if (wikiConfig) {
             const mapPage = await getPageData(mainTitle, wikiConfig).catch(() => null);
-            if (mapPage?.imageUrl) {
-                leaderboardSection.setThumbnailAccessory(thumbnail => thumbnail.setURL(mapPage.imageUrl));
-            }
+            thumbnailUrl = mapPage?.imageUrl || null;
         }
-        container.addSectionComponents(leaderboardSection);
+        if (thumbnailUrl) {
+            leaderboardSection.setThumbnailAccessory(thumbnail => thumbnail.setURL(thumbnailUrl));
+            container.addSectionComponents(leaderboardSection);
+        } else {
+            // A Section without an accessory is invalid.
+            container.addTextDisplayComponents(new TextDisplayBuilder().setContent(description));
+        }
 
         const row = new ActionRowBuilder();
         const button = new ButtonBuilder()

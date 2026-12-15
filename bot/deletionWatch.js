@@ -49,6 +49,7 @@ const {
 const { getServerFeature } = require("../functions/serverConfig.js");
 
 const CATEGORY_TITLE = "Category:Candidates_for_deletion";
+let pollInProgress = false;
 const STATE_FILE = resolveStateFile("deletion-watch-state.json", ["deletion-watch-state.json"]);
 const MAX_MESSAGE_LENGTH = 2000;
 const HEADER = "## New pages for deletion";
@@ -170,7 +171,7 @@ async function resolveForumPost(client, forumChannel, preferredId) {
     if (preferredId) {
         try {
             const thread = await client.channels.fetch(preferredId);
-            if (thread) {
+            if (thread && thread.parentId === forumChannel.id) {
                 await ensureOpen(thread);
                 return thread;
             }
@@ -240,7 +241,11 @@ async function getCategoryMembers(wikiConfig) {
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
 
         const json = await res.json();
-        for (const member of json.query?.categorymembers || []) {
+        if (json.error) throw new Error(json.error.info || json.error.code || "MediaWiki error");
+        if (!Array.isArray(json.query?.categorymembers)) {
+            throw new Error("Unexpected MediaWiki response (no categorymembers)");
+        }
+        for (const member of json.query.categorymembers) {
             members.push({ title: member.title, ns: member.ns });
         }
         cmcontinue = json.continue?.cmcontinue || null;
@@ -606,15 +611,17 @@ async function checkForNewCandidates(client) {
     saveState(titles, forumThreadId, trackedMessages);
 }
 
-function startDeletionWatch(client) {
-    // Reschedules itself so /admin changes (channel, interval, enabled) apply
+function startDeletionWatch(client) {    // Reschedules itself so /admin changes (channel, interval, enabled) apply
     // without a restart - even when no channel was configured at startup.
     const loop = async () => {
-        if (getDeletionChannelId() && getServerFeature(UPLOAD?.guildId, "deletionWatch")) {
+        if (getDeletionChannelId() && getServerFeature(UPLOAD?.guildId, "deletionWatch") && !pollInProgress) {
+            pollInProgress = true;
             try {
                 await checkForNewCandidates(client);
             } catch (error) {
                 console.error("deletionWatch: check failed:", error.message);
+            } finally {
+                pollInProgress = false;
             }
         }
         const delay = Math.min(2 ** 31 - 1, Math.max(60 * 1000, Number(getWatcherInterval(UPLOAD?.guildId, "deletion")) || 5 * 60 * 1000));

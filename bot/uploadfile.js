@@ -253,7 +253,7 @@ function buildUploadModal(loadingMessageId, guildId = null) {
             .map(([key, wiki]) => ({
                 label: wiki.name,
                 value: key,
-                description: String(wiki.baseUrl || key).replace(/^https?:\/\//, ""),
+                description: String(wiki.baseUrl || key).replace(/^https?:\/\//, "").slice(0, 100),
                 default: defaultWikiKey ? key === defaultWikiKey : wiki.default === true
             })));
 
@@ -952,7 +952,7 @@ async function buildApprovalPayload(pending, extra = {}) {
 
     // Only offer modifications when at least one file can actually be edited
     // (GIFs, videos, audio and other non-image files are uploaded unchanged).
-    const canModify = pending.files.some(isModifiableFile);
+    const canModify = Boolean(sharp) && pending.files.some(isModifiableFile);
 
     if (canModify) {
         lines.push("-# Use **Image modifications** to change optional edits, then press **Approve upload**.");

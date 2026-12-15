@@ -122,7 +122,8 @@ async function formatCreators(creator, wikiConfig) {
     if (!creator) return "";
     const creators = String(creator).split(/\s*&\s*/).map(cleanCreatorName).filter(Boolean);
     const formatted = await Promise.all(creators.map(async name => {
-        const communityPage = await getCommunityPage(name, wikiConfig);
+        // One failed lookup must not discard the whole outfit response.
+        const communityPage = await getCommunityPage(name, wikiConfig).catch(() => null);
         return communityPage ? `[${name}](${pageUrl(communityPage, wikiConfig, true)})` : name;
     }));
     return formatted.join(" & ");
@@ -175,7 +176,6 @@ async function buildOutfitResponse(outfit, wikiConfig) {
     const container = new (require("discord.js").ContainerBuilder)();
     const accentColor = RARITY_ACCENT_COLORS[rarity];
     if (accentColor) container.setAccentColor(accentColor);
-    const section = new (require("discord.js").SectionBuilder)();
     const metadata = `-# ${[rarity, game].filter(Boolean).join(" ")} outfit${cost ? `; <:utgcoins:${UTG_COINS_EMOJI}> ${cost}` : ""}`;
     const header = [
         `## [${name}](${pageUrl(canonical, wikiConfig, true)})`,
@@ -183,9 +183,15 @@ async function buildOutfitResponse(outfit, wikiConfig) {
         creatorText ? `-# By ${creatorText}` : "",
         description ? `> "${description}"` : ""
     ].filter(Boolean).join("\n");
-    section.addTextDisplayComponents(new (require("discord.js").TextDisplayBuilder)().setContent(header));
-    if (imageUrl) section.setThumbnailAccessory(thumbnail => thumbnail.setURL(imageUrl));
-    container.addSectionComponents(section);
+    if (imageUrl) {
+        const section = new (require("discord.js").SectionBuilder)();
+        section.addTextDisplayComponents(new (require("discord.js").TextDisplayBuilder)().setContent(header));
+        section.setThumbnailAccessory(thumbnail => thumbnail.setURL(imageUrl));
+        container.addSectionComponents(section);
+    } else {
+        // A Section without an accessory is invalid, so use a text display.
+        container.addTextDisplayComponents(new (require("discord.js").TextDisplayBuilder)().setContent(header));
+    }
     container.addTextDisplayComponents(new (require("discord.js").TextDisplayBuilder)().setContent(lead));
 
     const row = new (require("discord.js").ActionRowBuilder)();

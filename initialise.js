@@ -79,6 +79,14 @@ client.once("ready", async () => {
         }
     }
 
+    // Capture whatever Discord still has after a redeploy before commands are
+    // registered, because capturing can mark a server as configured. The
+    // profile itself is not re-applied on startup: Discord already keeps it,
+    // and re-uploading avatars hits the avatar rate limit.
+    for (const guild of client.guilds.cache.values()) {
+        captureServerProfile(guild);
+    }
+
     startDeletionWatch(client);
     startTalkWatch(client);
     startConfigBackups();
@@ -96,13 +104,6 @@ client.once("ready", async () => {
         console.log("✅ Registered slash commands.");
     } catch (err) {
         console.error("Failed to register commands:", err);
-    }
-
-    // Capture whatever Discord still has after a redeploy so the panel knows
-    // about it. The profile is not re-applied on startup: Discord already keeps
-    // it, and re-uploading avatars hits the avatar rate limit.
-    for (const guild of client.guilds.cache.values()) {
-        captureServerProfile(guild);
     }
 });
 

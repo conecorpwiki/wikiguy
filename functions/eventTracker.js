@@ -35,7 +35,17 @@ function loadState() {
 }
 
 function saveState() {
-    fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+    const tempPath = `${statePath}.tmp`;
+    try {
+        fs.writeFileSync(tempPath, `${JSON.stringify(state, null, 2)}\n`);
+        // Rename only after the write succeeded, so a failure keeps the last snapshot.
+        fs.renameSync(tempPath, statePath);
+    } catch (error) {
+        try {
+            fs.rmSync(tempPath, { force: true });
+        } catch {}
+        throw error;
+    }
 }
 
 function sleep(ms) {
@@ -60,7 +70,8 @@ async function fetchWithRetry(url, label = url) {
     for (let attempt = 1; attempt <= attempts; attempt++) {
         let response;
         try {
-            response = await fetch(url);
+            // Bound each attempt, including the body read.
+            response = await fetch(url, { signal: AbortSignal.timeout(15000) });
         } catch (error) {
             if (attempt === attempts) throw error;
             await sleep(retryDelayMs(null, attempt));
@@ -172,13 +183,14 @@ function getEndsBefore() {
         return getEventTrackerConfig().endsBefore;
     }
     const days = Number(getEventTrackerConfig().lookaheadDays);
-    const lookahead = Number.isFinite(days) && days > 0 ? days : 365;
+    // Bounded so an extreme value cannot produce an invalid date.
+    const lookahead = Number.isFinite(days) && days > 0 ? Math.min(days, 36500) : 365;
     return new Date(Date.now() + lookahead * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 function getPastEventGraceDays() {
     const value = Number(getEventTrackerConfig().pastEventGraceDays);
-    return Number.isFinite(value) && value >= 0 ? value : 7;
+    return Number.isFinite(value) && value >= 0 ? Math.min(value, 36500) : 7;
 }
 
 function getEndsAfter() {
@@ -268,6 +280,9 @@ async function downloadImage(url, label) {
             ? "event-thumbnail.jpg"
             : "event-thumbnail.png";
         const image = { url, name, buffer: Buffer.from(await response.arrayBuffer()) };
+        if (imageBufferCache.size > 50) {
+            imageBufferCache.delete(imageBufferCache.keys().next().value);
+        }
         imageBufferCache.set(url, image);
         return image;
     } catch (error) {
@@ -456,6 +471,8 @@ async function reconcileDiscordEvents(guild, events, mapping) {
                 mapping[event.id] = created.id;
                 byId.set(created.id, created);
                 byLocation.set(location, created);
+                // Keep the cached collection in sync so the next check reuses it.
+                scheduledEventsCache.delete(guild.id);
                 console.log(`Created Discord scheduled event ${created.id} for Roblox event ${event.id}`);
             } catch (error) {
                 console.warn(`Could not create Discord scheduled event for Roblox event ${event.id}:`, error.message);
@@ -470,6 +487,7 @@ async function reconcileDiscordEvents(guild, events, mapping) {
         if (!scheduledEventNeedsUpdate(discordEvent, options)) continue;
         try {
             await guild.scheduledEvents.edit(discordEvent.id, options);
+            scheduledEventsCache.delete(guild.id);
             byId.set(discordEvent.id, {
                 ...discordEvent,
                 name: options.name,
@@ -685,8 +703,7 @@ async function checkEventTracker(client, game, extraGames = []) {
 function startEventTracker(client) {
     if (COMMANDS.tracker === false || getEventTrackerConfig().enabled === false) return;
     if (!isConfigured()) {
-        console.warn("Event tracker is enabled, but EVENT_TRACKER/TRACKER has no event universes configured; event checks are disabled.");
-        return;
+        console.warn("Event tracker is enabled, but EVENT_TRACKER/TRACKER has no event universes configured yet; polling will start once one is saved.");
     }
 
     client.once("ready", () => {

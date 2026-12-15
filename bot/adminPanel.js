@@ -294,13 +294,13 @@ async function handleAdminCommand(interaction) {
     }
     if (!interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild)) {
         return interaction.reply({
-            content: "You need the **Manage Server** permission to use this command.",
+            content: "You do not have permission to use this command. You need the **Manage Server** permission.",
             flags: MessageFlags.Ephemeral
         }).catch(() => {});
     }
     if (!isAdminUser(interaction.user.id)) {
         return interaction.reply({
-            content: "You are not allowed to configure this bot.",
+            content: "You do not have permission to use this command.",
             flags: MessageFlags.Ephemeral
         }).catch(() => {});
     }
@@ -419,22 +419,28 @@ function parseKeyValueLayout(text) {
     return { values };
 }
 
-// Layout shown in the Event tracker's Advanced field. Unset values use the
-// placeholder 000 / {} and are ignored when submitted unchanged.
+// Layout shown in the Event tracker's Advanced field: saved values first, then
+// the effective ones, so an empty or never-edited field is still prefilled.
+// Unset values use the placeholder 000 / {} and are ignored when submitted.
 function formatEventAdvanced(guildId) {
     const saved = getServerConfig(guildId).eventTracker || {};
-    const value = (key, fallback) => (saved[key] === undefined || saved[key] === null ? fallback : saved[key]);
+    const effective = getEventTrackerConfig(guildId);
+    const pick = (key, placeholder) => {
+        if (saved[key] !== undefined && saved[key] !== null) return saved[key];
+        if (effective[key] !== undefined && effective[key] !== null) return effective[key];
+        return placeholder;
+    };
     const distribution = saved.distribution && Object.keys(saved.distribution).length > 0
         ? saved.distribution
         : {};
 
     return [
-        `lookaheadDays: ${value("lookaheadDays", "000")},`,
+        `lookaheadDays: ${pick("lookaheadDays", "000")},`,
         `distribution: ${JSON.stringify(distribution)},`,
-        `createDiscordEvents: ${value("createDiscordEvents", false)},`,
-        `fetchRetryAttempts: ${value("fetchRetryAttempts", "000")},`,
-        `requestStaggerMs: ${value("requestStaggerMs", "000")},`,
-        `maxPages: ${value("maxPages", "000")},`
+        `createDiscordEvents: ${pick("createDiscordEvents", false)},`,
+        `fetchRetryAttempts: ${pick("fetchRetryAttempts", "000")},`,
+        `requestStaggerMs: ${pick("requestStaggerMs", "000")},`,
+        `maxPages: ${pick("maxPages", "000")},`
     ].join("\n");
 }
 
@@ -552,16 +558,22 @@ function minutesValue(ms) {
 }
 
 function checkboxGroup({ id, options }) {
-    return new CheckboxGroupBuilder().setCustomId(id).addOptions(
-        options.map(option => {
-            const builder = new CheckboxGroupOptionBuilder()
-                .setLabel(String(option.label).slice(0, 100))
-                .setValue(option.value)
-                .setDefault(Boolean(option.default));
-            if (option.description) builder.setDescription(String(option.description).slice(0, 100));
-            return builder;
-        })
-    );
+    return new CheckboxGroupBuilder()
+        .setCustomId(id)
+        // Every option can be chosen (and none).
+        .setMinValues(0)
+        .setMaxValues(Math.max(1, options.length))
+        .setRequired(false)
+        .addOptions(
+            options.map(option => {
+                const builder = new CheckboxGroupOptionBuilder()
+                    .setLabel(String(option.label).slice(0, 100))
+                    .setValue(option.value)
+                    .setDefault(Boolean(option.default));
+                if (option.description) builder.setDescription(String(option.description).slice(0, 100));
+                return builder;
+            })
+        );
 }
 
 function buildModal(type, guild) {
@@ -914,10 +926,9 @@ function applyNewWikis(guildId, raw, setDefault) {
         wiki.prefix = prefix;
     }
 
-    let added = 0;
-    const addedKeys = [];
+    const customWikis = {};
     for (const [key, wiki] of entries) {
-        if (!setCustomWiki(guildId, key, {
+        customWikis[key] = {
             name: wiki.name.trim(),
             baseUrl: wiki.baseUrl,
             apiEndpoint: wiki.apiEndpoint,
@@ -925,19 +936,25 @@ function applyNewWikis(guildId, raw, setDefault) {
             prefix: wiki.prefix,
             game: typeof wiki.game === "string" && wiki.game.trim() ? wiki.game.trim() : "Custom",
             ...(typeof wiki.emoji === "string" && wiki.emoji.trim() ? { emoji: wiki.emoji.trim() } : {})
-        })) {
-            return { error: "Could not save your settings. Please try again later.", changed: added > 0 };
-        }
-        added++;
-        addedKeys.push(key);
+        };
     }
 
+    const current = getServerConfig(guildId);
+    const addedKeys = Object.keys(customWikis);
+    const patch = {
+        customWikis: { ...(current.customWikis || {}), ...customWikis }
+    };
+    if (Array.isArray(current.wikis)) {
+        patch.wikis = [...new Set([...current.wikis, ...addedKeys])];
+    }
     if (setDefault && !requestedDefault && addedKeys.length > 0) requestedDefault = addedKeys[0];
-    if (requestedDefault && !setServerOverrides(guildId, { defaultWiki: requestedDefault })) {
-        return { error: "Could not save your settings. Please try again later.", changed: added > 0 };
-    }
+    if (requestedDefault) patch.defaultWiki = requestedDefault;
 
-    return { note: `Added ${added} wiki${added === 1 ? "" : "s"}.`, changed: added > 0 };
+    // One write, so a failed batch leaves the wiki list unchanged.
+    if (!setServerOverrides(guildId, patch)) {
+        return { error: "Could not save your settings. Please try again later.", changed: false };
+    }
+    return { note: `Added ${addedKeys.length} wiki${addedKeys.length === 1 ? "" : "s"}.`, changed: true };
 }
 
 function applyRemovedWikis(guildId, rawValue) {
@@ -1395,8 +1412,10 @@ async function handleAdminModal(interaction) {
         if (!resetServerOverrides(guildId)) {
             errorMessage = "Could not save your settings. Please try again later.";
         } else {
-            // Commands are rebuilt from the reset configuration.
+            // Commands are rebuilt from the reset configuration, and the
+            // default profile is applied (empty fields are cleared).
             registrationChanged = true;
+            changed.push("name", "bio", "pfp", "banner");
             successNote = "Reset to config.js defaults.";
         }
     } else {

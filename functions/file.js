@@ -4,11 +4,11 @@ const {
     ContainerBuilder,
     MediaGalleryBuilder,
     MediaGalleryItemBuilder,
-    FileBuilder,
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
-    MessageFlags
+    MessageFlags,
+    TextDisplayBuilder
 } = require("discord.js");
 
 // File replies must never ping or notify anyone, including the user who
@@ -37,9 +37,10 @@ function buildFileContainer(url, mime, title, wikiConfig) {
         mediaGallery.addItems(new MediaGalleryItemBuilder().setURL(url));
         container.addMediaGalleryComponents(mediaGallery);
     } else {
-        // Audio or non-media
-        const fileComp = new FileBuilder().setURL(url);
-        container.addFileComponents(fileComp);
+        // FileBuilder only accepts attachment:// references, so link instead.
+        container.addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(`[Download ${title}](<${url}>)`)
+        );
     }
 
     // Action Row with Button

@@ -44,6 +44,7 @@ const { resolveStateFile } = require("../functions/monitorState.js");
 // talk pages. User talk (3), Blog talk and User blog talk are deliberately
 // excluded.
 const EXCLUDED_TALK_NAMESPACES = new Set([3]);
+let pollInProgress = false;
 const EXCLUDED_TALK_NAMESPACE_NAMES = new Set(["blog talk", "user blog talk"]);
 const FALLBACK_TALK_NAMESPACES = [1, 5, 7, 9, 11, 13, 15];
 const NAMESPACE_CACHE_MS = 60 * 60 * 1000;
@@ -200,16 +201,30 @@ function buildRecentChangesParams(state, namespaces, sinceMs = null) {
 
 async function getNewTopicChanges(wikiConfig, wikiKey, state, sinceMs = null) {
     const namespaces = await getTalkNamespaces(wikiConfig);
-    const params = buildRecentChangesParams(state, namespaces, sinceMs);
-
-    const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
-        headers: { "User-Agent": getBotUserAgent() },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-    const json = await res.json();
-
+    const baseParams = buildRecentChangesParams(state, namespaces, sinceMs);
     const processed = new Set(state.processedIds);
-    return (json.query?.recentchanges || [])
+    const changes = [];
+    let rccontinue = null;
+
+    // Drain every continuation page for the same window before advancing.
+    do {
+        const params = new URLSearchParams(baseParams);
+        if (rccontinue) params.set("rccontinue", rccontinue);
+
+        const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
+            headers: { "User-Agent": getBotUserAgent() },
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+        const json = await res.json();
+        if (json.error) throw new Error(json.error.info || json.error.code || "MediaWiki error");
+        if (!Array.isArray(json.query?.recentchanges)) {
+            throw new Error("Unexpected MediaWiki response (no recentchanges)");
+        }
+        changes.push(...json.query.recentchanges);
+        rccontinue = json.continue?.rccontinue || null;
+    } while (rccontinue);
+
+    return changes
         .filter(isNewTopic)
         .filter(change => {
             if (processed.has(`${wikiKey}:${change.rcid}`)) return false;
@@ -380,7 +395,7 @@ function parseSignatureTimestamp(raw, fallback) {
 
     // 20 November 2026, 01:13
     if (!parts) {
-        m = text.match(/^(\d{1,2})\s+([A-Za-z]+)\.?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+        m = text.match(/^(\d{1,2})\s+([A-Za-z]{3,12})\.?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
         if (m) {
             parts = {
                 year: +m[3], month: MONTH_LOOKUP.get(m[2].toLowerCase()), day: +m[1],
@@ -391,7 +406,7 @@ function parseSignatureTimestamp(raw, fallback) {
 
     // November 20, 2026 01:13 (American month-first)
     if (!parts) {
-        m = text.match(/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+        m = text.match(/^([A-Za-z]{3,12})\.?\s+(\d{1,2}),?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
         if (m) {
             parts = {
                 year: +m[3], month: MONTH_LOOKUP.get(m[1].toLowerCase()), day: +m[2],
@@ -441,10 +456,10 @@ function parseSignatureTimestamp(raw, fallback) {
 // not just MediaWiki's default. The last date-like string in the section is
 // the signature; the same regexes are used globally, so each is reset first.
 const SIGNATURE_DATE_PATTERNS = [
-    /\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?,\s*[A-Za-z]+\s+\d{1,2},?\s+\d{4}(?:\s*\([^)]*\))?/gi,
-    /\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?,\s*\d{1,2}\s+[A-Za-z]+\s+\d{4}(?:\s*\([^)]*\))?/gi,
-    /\d{1,2}\s+[A-Za-z]+\s+\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?(?:\s*\([^)]*\))?/gi,
-    /[A-Za-z]+\s+\d{1,2},?\s+\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?(?:\s*\([^)]*\))?/gi,
+    /\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?,\s*[A-Za-z]{3,12}\s+\d{1,2},?\s+\d{4}(?:\s*\([^)]*\))?/gi,
+    /\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?,\s*\d{1,2}\s+[A-Za-z]{3,12}\s+\d{4}(?:\s*\([^)]*\))?/gi,
+    /\d{1,2}\s+[A-Za-z]{3,12}\s+\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?(?:\s*\([^)]*\))?/gi,
+    /[A-Za-z]{3,12}\s+\d{1,2},?\s+\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?(?:\s*\([^)]*\))?/gi,
     /\d{1,2}[/-]\d{1,2}[/-]\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?(?:\s*\([^)]*\))?/gi,
     /\d{4}-\d{1,2}-\d{1,2}[T ,]+\d{1,2}:\d{2}(?::\d{2})?Z?(?:\s*\([^)]*\))?/gi,
 ];
@@ -519,7 +534,7 @@ function wikitextToDiscord(wikitext, wikiConfig) {
         const parts = page.split(":").map(part => encodeURIComponent(part.trim().replace(/ /g, "_")));
         const anchor = fragment ? `#${encodeURIComponent(String(fragment).slice(1).trim().replace(/ /g, "_"))}` : "";
         const label = cleanInline(rawLabel || page);
-        return label ? `[${label}](<${wikiConfig.articlePath}wiki/${parts.join(":")}${anchor}>)` : "";
+        return label ? `[${label}](<${wikiConfig.articlePath}${parts.join(":")}${anchor}>)` : "";
     });
 
     text = text.replace(/\[(https?:\/\/[^\s\]]+)(?:\s+([^\]]+))?\]/g, (_, url, rawLabel) => {
@@ -588,7 +603,7 @@ async function resolveForumPost(client, forumChannel, preferredId) {
     if (preferredId) {
         try {
             const thread = await client.channels.fetch(preferredId);
-            if (thread) {
+            if (thread && thread.parentId === forumChannel.id) {
                 await ensureOpen(thread);
                 return thread;
             }
@@ -643,9 +658,12 @@ async function resolveTarget(client, state) {
     if (channel?.type === ChannelType.GuildForum) {
         const post = await resolveForumPost(client, channel, state.forumThreadId);
         if (!post) return null;
+        // Persist the verified post so later runs reuse it.
+        state.forumThreadId = post.id;
         return { channel, threadId: post.id };
     }
-    return { channel, threadId: state.forumThreadId };
+    // A direct channel must not reuse a thread from a previous forum destination.
+    return { channel, threadId: null };
 }
 
 // Webhooks allow the per-message `username` / `avatarURL` overrides that a
@@ -710,11 +728,11 @@ function discordUsername(name) {
 function sectionUrl(pageTitle, sectionName, wikiConfig) {
     const page = encodeURI(pageTitle.replace(/ /g, "_"));
     const anchor = encodeURIComponent(sectionName.replace(/ /g, "_"));
-    return `${wikiConfig.articlePath}wiki/${page}#${anchor}`;
+    return `${wikiConfig.articlePath}${page}#${anchor}`;
 }
 
 function talkPageUrl(pageTitle, wikiConfig) {
-    return `${wikiConfig.articlePath}wiki/${encodeURI(pageTitle.replace(/ /g, "_"))}`;
+    return `${wikiConfig.articlePath}${encodeURI(pageTitle.replace(/ /g, "_"))}`;
 }
 
 function displayPageName(pageTitle) {
@@ -822,11 +840,14 @@ function startTalkWatch(client) {
     // Reschedules itself so /admin changes (channel, interval, enabled) apply
     // without a restart - even when no channel was configured at startup.
     const loop = async () => {
-        if (getTalkChannelId() && getServerFeature(UPLOAD?.guildId, "talkWatch")) {
+        if (getTalkChannelId() && getServerFeature(UPLOAD?.guildId, "talkWatch") && !pollInProgress) {
+            pollInProgress = true;
             try {
                 await checkForNewTopics(client);
             } catch (error) {
                 console.error("talkWatch: check failed:", error.message);
+            } finally {
+                pollInProgress = false;
             }
         }
         const delay = Math.min(2 ** 31 - 1, Math.max(60 * 1000, Number(getWatcherInterval(UPLOAD?.guildId, "talk")) || 5 * 60 * 1000));

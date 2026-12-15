@@ -22,7 +22,17 @@ function loadState() {
 }
 
 function saveState() {
-    fs.writeFileSync(statePath, `${JSON.stringify(lastAnnouncedVisits, null, 2)}\n`);
+    const tempPath = `${statePath}.tmp`;
+    try {
+        fs.writeFileSync(tempPath, `${JSON.stringify(lastAnnouncedVisits, null, 2)}\n`);
+        // Rename only after the write succeeded, so a failure keeps the last snapshot.
+        fs.renameSync(tempPath, statePath);
+    } catch (error) {
+        try {
+            fs.rmSync(tempPath, { force: true });
+        } catch {}
+        throw error;
+    }
 }
 
 // Old state entries only had a name/lastVisit/lastUpdatedTimestamp. They have
@@ -82,8 +92,9 @@ function getGames() {
         .filter(game => game.universeId && game.channelId);
 }
 
-async function fetchJson(url, options) {
-    const response = await fetch(url, options);
+async function fetchJson(url, options = {}) {
+    // Bound the whole request (including the body read).
+    const response = await fetch(url, { ...options, signal: options?.signal ?? AbortSignal.timeout(10000) });
     if (!response.ok) throw new Error(`${response.status} ${response.statusText} (${url})`);
     return response.json();
 }
@@ -115,7 +126,7 @@ function getUpdateBatchWindowMs(settings = getTrackerConfig()) {
 
 function getUpdatePingAfterMs(settings = getTrackerConfig()) {
     const value = Number(settings.updatePingAfterMs);
-    return Number.isFinite(value) && value > 0 ? value : 24 * 60 * 60 * 1000;
+    return Number.isFinite(value) && value >= 0 ? value : 24 * 60 * 60 * 1000;
 }
 
 async function flushUpdateBatch(channel, record, now, canPing = true, settings = getTrackerConfig(channel.guildId)) {
@@ -296,11 +307,15 @@ async function checkTracker(client, game) {
         const frequency = Number(gameFrequency || settings.frequency);
         const notificationsSuppressedUntil = new Date(record.notificationsSuppressedUntil || 0).getTime();
         const notificationsReady = !Number.isFinite(notificationsSuppressedUntil) || Date.now() >= notificationsSuppressedUntil;
-        if (notificationsReady && Number.isFinite(frequency) && frequency > 0 && gameData.visits >= record.lastVisit + frequency) {
+        if (notificationsReady && Number.isFinite(frequency) && frequency > 0) {
             const nextMilestone = Math.floor(gameData.visits / frequency) * frequency;
-            record.lastVisit = nextMilestone;
-            hasChanges = true;
-            await channel.send(`**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);
+            // Compare the reached milestone with the last one announced, so a
+            // changed frequency is not skipped.
+            if (nextMilestone > record.lastVisit) {
+                record.lastVisit = nextMilestone;
+                hasChanges = true;
+                await channel.send(`**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);
+            }
         }
 
         if (hasChanges) {
