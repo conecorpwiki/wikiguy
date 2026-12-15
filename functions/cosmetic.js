@@ -189,11 +189,12 @@ async function buildOutfitResponse(outfit, wikiConfig) {
     container.addTextDisplayComponents(new (require("discord.js").TextDisplayBuilder)().setContent(lead));
 
     const row = new (require("discord.js").ActionRowBuilder)();
-    row.addComponents(new (require("discord.js").ButtonBuilder)()
+    const button = new (require("discord.js").ButtonBuilder)()
         .setLabel(name.slice(0, 80))
         .setStyle(require("discord.js").ButtonStyle.Link)
-        .setURL(pageUrl(canonical, wikiConfig, true))
-        .setEmoji(wikiConfig.emoji));
+        .setURL(pageUrl(canonical, wikiConfig, true));
+    if (wikiConfig.emoji) button.setEmoji(wikiConfig.emoji);
+    row.addComponents(button);
     container.addActionRowComponents(row);
     return container;
 }

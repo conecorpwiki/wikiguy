@@ -72,6 +72,13 @@ client.once("ready", async () => {
     setDiscordBotName(client.user.username);
     setDefaultStatus(client);
 
+    // Bring back archived settings before anything reads the configuration.
+    for (const guild of client.guilds.cache.values()) {
+        if (restoreServerConfig(guild.id)) {
+            console.log(`Restored archived settings for ${guild.name || guild.id}.`);
+        }
+    }
+
     startDeletionWatch(client);
     startTalkWatch(client);
     startConfigBackups();

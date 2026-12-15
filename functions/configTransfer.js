@@ -30,7 +30,10 @@ const SHORT_KEYS = {
     eventTracker: "e",
     cosmeticWiki: "ck",
     speedrunEmoji: "se",
-    removedWikis: "rw"
+    removedWikis: "rw",
+    deletionCheckIntervalMs: "di",
+    talkCheckIntervalMs: "ti",
+    talkWikis: "tw"
 };
 const LONG_KEYS = Object.fromEntries(Object.entries(SHORT_KEYS).map(([long, short]) => [short, long]));
 
@@ -43,7 +46,8 @@ function compactConfig(config) {
     for (const [key, short] of Object.entries(SHORT_KEYS)) {
         const value = config?.[key];
         if (value === undefined || value === null || value === "") continue;
-        if (Array.isArray(value) && value.length === 0) continue;
+        // An empty speedrun preset list is a real choice (all presets off).
+        if (Array.isArray(value) && value.length === 0 && key !== "speedrunPresets") continue;
         if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
         out[short] = value;
     }
@@ -195,6 +199,86 @@ function sanitizeConfig(raw) {
 
     for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId", "speedrunEmoji"]) {
         if (ID_PATTERN.test(String(raw[key] || ""))) out[key] = String(raw[key]);
+    }
+
+    if (typeof raw.cosmeticWiki === "string" && KEY_PATTERN.test(raw.cosmeticWiki)) {
+        out.cosmeticWiki = raw.cosmeticWiki;
+    }
+
+    const toNumber = (value, min, max) => {
+        const number = Number(value);
+        return Number.isFinite(number) && number >= min && number <= max ? number : null;
+    };
+
+    for (const key of ["deletionCheckIntervalMs", "talkCheckIntervalMs"]) {
+        const value = toNumber(raw[key], 60000, 2 ** 31 - 1);
+        if (value !== null) out[key] = value;
+    }
+
+    if (Array.isArray(raw.talkWikis)) {
+        out.talkWikis = [...new Set(raw.talkWikis.filter(key => typeof key === "string" && KEY_PATTERN.test(key)))].slice(0, 25);
+    }
+
+    const sanitizeDistribution = value => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+        const distribution = {};
+        for (const [channelId, universes] of Object.entries(value).slice(0, 50)) {
+            if (!ID_PATTERN.test(channelId)) continue;
+            const entries = (Array.isArray(universes) ? universes : [universes])
+                .map(entry => {
+                    if (entry && typeof entry === "object") {
+                        const universeId = String(entry.universeId || entry.id || "");
+                        if (!/^\d+$/.test(universeId)) return null;
+                        return {
+                            universeId,
+                            ...(entry.ping === false ? { ping: false } : {}),
+                            ...(Number(entry.frequency) > 0 ? { frequency: Number(entry.frequency) } : {})
+                        };
+                    }
+                    return /^\d+$/.test(String(entry)) ? String(entry) : null;
+                })
+                .filter(Boolean);
+            if (entries.length > 0) distribution[channelId] = entries;
+        }
+        return Object.keys(distribution).length > 0 ? distribution : null;
+    };
+
+    if (raw.upload && typeof raw.upload === "object" && !Array.isArray(raw.upload)) {
+        const upload = {};
+        for (const key of ["pendingTtlMs", "maxFileBytes", "maxTotalBytes", "sessionTtlMs"]) {
+            const value = toNumber(raw.upload[key], 1000, 7 * 24 * 60 * 60 * 1000);
+            if (value !== null) upload[key] = value;
+        }
+        if (Object.keys(upload).length > 0) out.upload = upload;
+    }
+
+    if (raw.tracker && typeof raw.tracker === "object" && !Array.isArray(raw.tracker)) {
+        const tracker = {};
+        for (const key of ["frequency", "updateBatchWindowMs", "updatePingAfterMs", "intervalMs"]) {
+            const value = toNumber(raw.tracker[key], key === "updatePingAfterMs" ? 0 : 60000, 30 * 24 * 60 * 60 * 1000);
+            if (value !== null) tracker[key] = value;
+        }
+        const distribution = sanitizeDistribution(raw.tracker.distribution);
+        if (distribution) tracker.distribution = distribution;
+        if (Object.keys(tracker).length > 0) out.tracker = tracker;
+    }
+
+    if (raw.eventTracker && typeof raw.eventTracker === "object" && !Array.isArray(raw.eventTracker)) {
+        const event = {};
+        if (["public", "private"].includes(raw.eventTracker.visibility)) event.visibility = raw.eventTracker.visibility;
+        for (const key of ["lookaheadDays", "pastEventGraceDays", "maxPages", "fetchRetryAttempts", "requestStaggerMs"]) {
+            const value = toNumber(raw.eventTracker[key], 0, 3650);
+            if (value !== null) event[key] = value;
+        }
+        const interval = toNumber(raw.eventTracker.intervalMs, 60000, 24 * 60 * 60 * 1000);
+        if (interval !== null) event.intervalMs = interval;
+        if (typeof raw.eventTracker.createDiscordEvents === "boolean") {
+            event.createDiscordEvents = raw.eventTracker.createDiscordEvents;
+        }
+        if (ID_PATTERN.test(String(raw.eventTracker.roleId || ""))) event.roleId = String(raw.eventTracker.roleId);
+        const distribution = sanitizeDistribution(raw.eventTracker.distribution);
+        if (distribution) event.distribution = distribution;
+        if (Object.keys(event).length > 0) out.eventTracker = event;
     }
 
     return out;

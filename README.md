@@ -93,8 +93,8 @@ The panel shows the server’s current nickname, bio, profile picture, banner, e
 - **Speedrun presets** — checkbox group for `CONECORP` and `untitled tag game`.
 - **Watcher** — the deletion-watcher and talk-watcher channel IDs (empty falls back to `config.js`).
 - **Upload** — upload limits and expiry (`UPLOAD` equivalent), shown in the upload server.
-- **Tracker** — Roblox visit tracker: ping role, milestone interval, ping-after and batch window, and the channel/universe distribution.
-- **Event tracker** — visibility, look-ahead, grace period, check interval and max pages.
+- **Tracker** — Roblox visit tracker: channel and ping-role selects, milestone interval, ping-after and batch window.
+- **Event tracker** — visibility, grace period, check interval, ping role and an advanced layout for look-ahead, distribution, Discord events, retry attempts, stagger and max pages.
 - **Wiki configuration** — one modal combining: the default wiki select, the multiline wiki map (`ID: wiki-key,` per line, quotes/commas optional), adding one or more wikis as JSON (indented fragments and unquoted keys accepted; `prefix`/`emoji` optional), a checkbox to make the first added wiki the default, and a comma-separated list of wiki keys to remove. Invalid syntax or unknown wiki keys are rejected with an ephemeral error.
 
 Server-locked features only show their buttons and checkbox options in the server where they can run: upload and the watchers in `UPLOAD.guildId`, the trackers and Discord events in `TRACKER.guildId`, and `/cosmetic` plus the untitled tag game preset in `COSMETIC.guildId`.

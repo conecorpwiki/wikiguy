@@ -68,9 +68,10 @@ function buildRemainingSummary(count) {
 const getBotUserAgent = () => `${getBotName()} Discord bot`;
 
 function getDefaultWiki() {
-    return getServerWiki(UPLOAD?.guildId, DELETION_WIKI)
-        || Object.values(WIKIS).find(wiki => wiki.default)
-        || Object.values(WIKIS)[0];
+    const configured = getServerWiki(UPLOAD?.guildId, DELETION_WIKI);
+    if (configured) return configured;
+    console.error(`deletionWatch: wiki key "${DELETION_WIKI}" is not available in this server's wiki catalogue.`);
+    return null;
 }
 
 function getDeletionChannelId() {
@@ -137,9 +138,15 @@ function loadState() {
 }
 
 function saveState(members, forumThreadId, messages) {
+    const tempPath = `${STATE_FILE}.tmp`;
     try {
-        fs.writeFileSync(STATE_FILE, JSON.stringify({ members, forumThreadId: forumThreadId || null, messages: messages || [] }, null, 2));
+        fs.writeFileSync(tempPath, JSON.stringify({ members, forumThreadId: forumThreadId || null, messages: messages || [] }, null, 2));
+        // Rename only after the write succeeded, so a failure keeps the last checkpoint.
+        fs.renameSync(tempPath, STATE_FILE);
     } catch (err) {
+        try {
+            fs.rmSync(tempPath, { force: true });
+        } catch {}
         console.error("deletionWatch: failed to write state file:", err.message);
     }
 }
@@ -212,28 +219,38 @@ async function resolveForumPost(client, forumChannel, preferredId) {
 // --- WIKI API ---
 
 async function getCategoryMembers(wikiConfig) {
-    const params = new URLSearchParams({
-        action: "query",
-        list: "categorymembers",
-        cmtitle: CATEGORY_TITLE,
-        cmlimit: "500",
-        format: "json",
-    });
+    const members = [];
+    let cmcontinue = null;
 
-    const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
-        headers: { "User-Agent": getBotUserAgent() },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    // Follow MediaWiki continuation tokens so every member is collected; the
+    // caller only commits the snapshot once this returns successfully.
+    do {
+        const params = new URLSearchParams({
+            action: "query",
+            list: "categorymembers",
+            cmtitle: CATEGORY_TITLE,
+            cmlimit: "500",
+            format: "json",
+        });
+        if (cmcontinue) params.set("cmcontinue", cmcontinue);
 
-    const json = await res.json();
-    return (json.query?.categorymembers || []).map(member => ({
-        title: member.title,
-        ns: member.ns,
-    }));
+        const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
+            headers: { "User-Agent": getBotUserAgent() },
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+
+        const json = await res.json();
+        for (const member of json.query?.categorymembers || []) {
+            members.push({ title: member.title, ns: member.ns });
+        }
+        cmcontinue = json.continue?.cmcontinue || null;
+    } while (cmcontinue);
+
+    return members;
 }
 
 async function getDeletionReason(pageTitle, wikiConfig) {
-    const url = `${wikiConfig.articlePath}wiki/${encodeURI(pageTitle.replace(/ /g, "_"))}`;
+    const url = pageUrl(pageTitle, "", wikiConfig);
 
     try {
         const res = await fetch(url, {
@@ -312,8 +329,13 @@ function inlineHtmlToDiscord(html, baseUrl) {
 // --- MESSAGE FORMATTING ---
 
 function pageUrl(title, suffix, wikiConfig) {
-    const encoded = encodeURI(title.replace(/ /g, "_"));
-    return `${wikiConfig.articlePath}wiki/${encoded}${suffix || ""}`;
+    // Same title-to-URL shape as the rest of the bot: articlePath already
+    // contains any /wiki/ segment.
+    const encoded = String(title)
+        .split(":")
+        .map(part => encodeURIComponent(part.replace(/ /g, "_")))
+        .join(":");
+    return `${wikiConfig.articlePath}${encoded}${suffix || ""}`;
 }
 
 function displayTitle(title, ns) {
@@ -585,20 +607,17 @@ async function checkForNewCandidates(client) {
 }
 
 function startDeletionWatch(client) {
-    if (!getDeletionChannelId()) {
-        console.warn("deletionWatch: DELETION_CHANNEL_ID is not set, watcher disabled.");
-        return;
-    }
-    // Reschedules itself so /admin interval changes apply without a restart.
+    // Reschedules itself so /admin changes (channel, interval, enabled) apply
+    // without a restart - even when no channel was configured at startup.
     const loop = async () => {
-        if (getServerFeature(UPLOAD?.guildId, "deletionWatch")) {
+        if (getDeletionChannelId() && getServerFeature(UPLOAD?.guildId, "deletionWatch")) {
             try {
                 await checkForNewCandidates(client);
             } catch (error) {
                 console.error("deletionWatch: check failed:", error.message);
             }
         }
-        const delay = Math.max(60 * 1000, Number(getWatcherInterval(UPLOAD?.guildId, "deletion")) || 5 * 60 * 1000);
+        const delay = Math.min(2 ** 31 - 1, Math.max(60 * 1000, Number(getWatcherInterval(UPLOAD?.guildId, "deletion")) || 5 * 60 * 1000));
         setTimeout(loop, delay);
     };
     loop();

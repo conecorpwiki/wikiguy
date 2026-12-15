@@ -181,6 +181,12 @@ function deepMerge(base, override) {
     }
     const result = { ...base };
     for (const [key, value] of Object.entries(override)) {
+        // Distribution maps are complete snapshots: replace them so channels
+        // removed in /admin actually disappear.
+        if (key === "distribution") {
+            result[key] = value;
+            continue;
+        }
         result[key] = isPlainObject(value) && isPlainObject(base[key])
             ? deepMerge(base[key], value)
             : value;
@@ -277,7 +283,12 @@ function restoreServerConfig(guildId) {
         const next = { ...saved, [id]: parsed };
         persist(next);
         saved = next;
-        fs.rmSync(path.join(archiveDir, latest), { force: true });
+        // The settings are active now; a failed cleanup must not report failure.
+        try {
+            fs.rmSync(path.join(archiveDir, latest), { force: true });
+        } catch (error) {
+            console.warn(`Restored settings but could not remove archive ${latest}:`, error.message);
+        }
         return true;
     } catch (error) {
         console.warn("Could not restore server config:", error.message);
@@ -485,7 +496,10 @@ function getTrackerConfig(guildId) {
 // Every server's saved distribution is merged over the global one, so a
 // tracker configured in one server still tracks its channels.
 function getTrackerDistributions() {
-    const merged = { ...(TRACKER?.distribution || {}) };
+    const merged = {
+        ...(TRACKER?.distribution || {}),
+        ...(editMe?.default?.tracker?.distribution || {})
+    };
     const ids = new Set([
         ...Object.keys(saved),
         ...Object.keys(editMe || {}).filter(id => id !== "default")
@@ -498,17 +512,29 @@ function getTrackerDistributions() {
     }
     return merged;
 }
-
 function getEventTrackerConfig(guildId) {
     let config = { ...EVENT_TRACKER };
-    // The event tracker is a single poller, so saved settings are merged
-    // deterministically (then the caller's server wins if it has its own).
+    const mergeDistribution = distribution => {
+        if (!distribution || typeof distribution !== "object" || Array.isArray(distribution)) return;
+        config.distribution = { ...(config.distribution || {}), ...distribution };
+    };
+
+    // Routes from every server stay in the poll list, and createDiscordEvents is
+    // never inherited from another server.
     for (const id of Object.keys(saved).sort()) {
-        if (saved[id]?.eventTracker) config = { ...config, ...saved[id].eventTracker };
+        const server = saved[id]?.eventTracker;
+        if (!server) continue;
+        const { distribution, createDiscordEvents, ...rest } = server;
+        config = { ...config, ...rest };
+        mergeDistribution(distribution);
     }
     if (guildId) {
         const server = getServerConfig(guildId).eventTracker;
-        if (server) config = { ...config, ...server };
+        if (server) {
+            const { distribution, ...rest } = server;
+            config = { ...config, ...rest };
+            mergeDistribution(distribution);
+        }
     }
     return config;
 }

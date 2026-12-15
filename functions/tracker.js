@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
-const { COMMANDS } = require("../config.js");
-const { getServerFeature, getTrackerConfig, getTrackerDistributions } = require("./serverConfig.js");
+const { COMMANDS, UPLOAD } = require("../config.js");
+const { getServerFeature, getTrackerRoleId, getTrackerConfig, getTrackerDistributions } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
 const statePath = resolveStateFile("visitchecker.json", [path.join("tracker", "visitchecker.json")]);
@@ -148,7 +148,7 @@ async function flushUpdateBatch(channel, record, now, canPing = true, settings =
     const previousUpdateAt = record.lastNotifiedUpdateAt ? new Date(record.lastNotifiedUpdateAt).getTime() : null;
     const longEnoughSinceUpdate = previousUpdateAt !== null &&
         new Date(firstUpdate.created).getTime() - previousUpdateAt >= getUpdatePingAfterMs(settings);
-    const roleId = settings.roleId;
+    const roleId = getTrackerRoleId(channel.guildId);
     await channel.send(`${canPing && batch.length === 1 && longEnoughSinceUpdate && roleId ? `<@&${roleId}> ` : ""}${message}`);
 
     record.lastNotifiedUpdateAt = lastUpdate.created;
@@ -187,7 +187,10 @@ async function checkTracker(client, game) {
         const latestRootUpdate = rootPlace?.updated || null;
         const gameName = resolveGameName(gameData.name, rootPlace?.name);
 
-        let record = lastAnnouncedVisits[universeId] || {};
+        // Checkpoints are per destination channel, so one channel's update does
+        // not consume another channel's announcement.
+        const stateKey = `${channelId}:${universeId}`;
+        let record = lastAnnouncedVisits[stateKey] || {};
         let hasChanges = false;
         const seedBaseline = firstLaunch || isLegacyRecord(record);
         if (seedBaseline && typeof record.lastUpdatedTimestamp !== "undefined") {
@@ -239,7 +242,7 @@ async function checkTracker(client, game) {
         if (seedBaseline && typeof record.notificationsSuppressedUntil === "undefined") {
             const seedFrequency = Number(gameFrequency || settings.frequency || 10000);
             record.lastVisit = Math.floor(gameData.visits / seedFrequency) * seedFrequency;
-            record.notificationsSuppressedUntil = new Date(Date.now() + getUpdatePingAfterMs()).toISOString();
+            record.notificationsSuppressedUntil = new Date(Date.now() + getUpdatePingAfterMs(settings)).toISOString();
             hasChanges = true;
         }
         if (newPlaceIds.length > 0) {
@@ -257,7 +260,7 @@ async function checkTracker(client, game) {
         if (latestRootUpdate && typeof record.lastObservedUpdateTimestamp === "undefined") {
             record.lastObservedUpdateTimestamp = latestRootUpdate;
             record.lastNotifiedUpdateAt = seedBaseline
-                ? new Date(Date.now() - getUpdatePingAfterMs()).toISOString()
+                ? new Date(Date.now() - getUpdatePingAfterMs(settings)).toISOString()
                 : latestRootUpdate;
             record.pendingUpdates = [];
             hasChanges = true;
@@ -301,7 +304,7 @@ async function checkTracker(client, game) {
         }
 
         if (hasChanges) {
-            lastAnnouncedVisits[universeId] = record;
+            lastAnnouncedVisits[stateKey] = record;
             saveState();
         }
 
@@ -328,11 +331,16 @@ function startTracker(client) {
                     warned = true;
                     console.warn("Tracker is enabled, but TRACKER is not configured; tracker checks are paused.");
                 }
-            } else if (getServerFeature(getTrackerConfig().guildId, "visitTracker")) {
-                warned = false;
-                for (const game of getGames()) await checkTracker(client, game);
+            } else {
+                // Work is selected per destination server: any server that
+                // enabled the tracker gets its channels checked.
+                const trackerGuilds = [getTrackerConfig().guildId, UPLOAD?.guildId].filter(Boolean);
+                if (trackerGuilds.some(id => getServerFeature(id, "visitTracker"))) {
+                    warned = false;
+                    for (const game of getGames()) await checkTracker(client, game);
+                }
             }
-            const delay = Math.max(60 * 1000, Number(getTrackerConfig().intervalMs) || 3 * 60 * 1000);
+            const delay = Math.min(2 ** 31 - 1, Math.max(60 * 1000, Number(getTrackerConfig().intervalMs) || 3 * 60 * 1000));
             setTimeout(loop, delay);
         };
         loop();

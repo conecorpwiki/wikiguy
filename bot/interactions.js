@@ -28,6 +28,7 @@ const {
     getEnabledWikiKeys,
     getDefaultWikiKey,
     getServerWiki,
+    getServerWikis,
     getServerConfig,
     isWikiEnabled
 } = require("../functions/serverConfig.js");
@@ -710,6 +711,16 @@ async function handleInteraction(interaction) {
 
         if (interaction.commandName === 'parse' || interaction.commandName === 'wiki' || interaction.commandName === 'user') {
             const focusedOption = interaction.options.getFocused(true);
+
+            if (focusedOption.name === 'wiki') {
+                const prefix = String(focusedOption.value || '').toLowerCase();
+                const choices = getEnabledWikiKeys(interaction.guildId)
+                    .map(key => ({ name: getServerWiki(interaction.guildId, key)?.name || key, value: key }))
+                    .filter(choice => choice.name.toLowerCase().includes(prefix) || choice.value.includes(prefix))
+                    .slice(0, 25);
+                return interaction.respond(choices).catch(() => {});
+            }
+
             const wikiKey = getInteractionWikiKey(interaction);
             const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
 
@@ -737,7 +748,7 @@ async function handleInteraction(interaction) {
     if (interaction.commandName === 'contribs') {
         try {
             const category = interaction.options.getString('category') || '7';
-            await handleContribScoresRequest(interaction, { toggleContribScore: isContribScoreEnabled(interaction.guildId), WIKIS: getServerWikis(interaction.guildId), buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, category });
+            await handleContribScoresRequest(interaction, { toggleContribScore: isContribScoreEnabled(interaction.guildId), WIKIS: getServerWikis(interaction.guildId), buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, category, wikiConfig: getServerWiki(interaction.guildId, getInteractionWikiKey(interaction)) });
             return;
         } catch (err) {
             return sendInteractionError(interaction, err, 'contribs');
@@ -844,6 +855,9 @@ async function handleInteraction(interaction) {
             const name = interaction.options.getString('name');
             const game = interaction.options.getString('game');
             const wikiConfig = getCosmeticWikiConfig(interaction.guildId);
+            if (!wikiConfig) {
+                return interaction.editReply({ content: "No wiki is configured for cosmetics in this server.", components: [] }).catch(() => {});
+            }
             const outfit = await findOutfit(name, game, wikiConfig);
             if (!outfit) {
                 return interaction.editReply({ content: `Outfit "${name}" not found.`, components: [] }).catch(() => {});

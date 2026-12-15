@@ -9,7 +9,7 @@ const {
     PermissionFlagsBits,
     TextDisplayBuilder
 } = require("discord.js");
-const { COMMANDS } = require("../config.js");
+const { COMMANDS, UPLOAD } = require("../config.js");
 const { getServerFeature, getTrackerRoleId, getEventTrackerConfig, getTrackerConfig, getTrackerDistributions } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
@@ -527,7 +527,7 @@ function buildEventComponents(event, status, imageUrl, pingRoleId) {
     return components;
 }
 
-async function checkEventTracker(client, game) {
+async function checkEventTracker(client, game, extraGames = []) {
     const { universeId, channelId, ping = true } = game;
     if (activeChecks.has(universeId)) return;
     activeChecks.add(universeId);
@@ -628,30 +628,49 @@ async function checkEventTracker(client, game) {
         // the role a second time for the same event or duplicate its calendar entry.
         saveState();
 
-        const announceEvents = getServerFeature(channel.guildId, 'eventTracker');
-        const roleId = ping && announceEvents ? getRoleId(channel.guildId) : null;
-        if (announceEvents) {
-            for (const { event, status, mediaId } of announcements) {
-                let image = mediaId ? await getEventImage(mediaId) : null;
-                // Many events have no custom thumbnail: fall back to the game icon.
-                if (!image?.buffer) {
-                    const icon = await getUniverseIconImage(universeId);
-                    if (icon?.buffer) image = icon;
+        // Announce to every destination channel, not just the first one.
+        const destinations = [channel];
+        for (const extra of extraGames) {
+            let extraChannel = channelCache.get(extra.channelId);
+            if (!extraChannel) {
+                try {
+                    extraChannel = await client.channels.fetch(extra.channelId);
+                    channelCache.set(extra.channelId, extraChannel);
+                } catch (error) {
+                    if (!warnedChannels.has(extra.channelId)) {
+                        warnedChannels.add(extra.channelId);
+                        console.warn(`Event tracker: cannot access channel ${extra.channelId} (${error.message}); skipping it.`);
+                    }
                 }
-                const files = image?.buffer
-                    ? [new AttachmentBuilder(image.buffer, { name: image.name })]
-                    : [];
-                const thumbnailUrl = image?.buffer
-                    ? `attachment://${image.name}`
-                    : image?.url || null;
-                await channel.send({
-                    components: buildEventComponents(event, status, thumbnailUrl, roleId),
+            }
+            if (extraChannel) destinations.push(extraChannel);
+        }
+
+        for (const { event, status, mediaId } of announcements) {
+            let image = mediaId ? await getEventImage(mediaId) : null;
+            // Many events have no custom thumbnail: fall back to the game icon.
+            if (!image?.buffer) {
+                const icon = await getUniverseIconImage(universeId);
+                if (icon?.buffer) image = icon;
+            }
+            const files = image?.buffer
+                ? [new AttachmentBuilder(image.buffer, { name: image.name })]
+                : [];
+            const thumbnailUrl = image?.buffer
+                ? `attachment://${image.name}`
+                : image?.url || null;
+
+            for (const destination of destinations) {
+                if (!getServerFeature(destination.guildId, 'eventTracker')) continue;
+                const destinationRoleId = ping ? getRoleId(destination.guildId) : null;
+                await destination.send({
+                    components: buildEventComponents(event, status, thumbnailUrl, destinationRoleId),
                     files,
                     flags: MessageFlags.IsComponentsV2,
-                    allowedMentions: roleId
-                        ? { parse: [], roles: [roleId] }
+                    allowedMentions: destinationRoleId
+                        ? { parse: [], roles: [destinationRoleId] }
                         : { parse: [] }
-                });
+                }).catch(error => console.warn(`Event tracker: failed to post in ${destination.id}:`, error.message));
             }
         }
 
@@ -679,18 +698,27 @@ function startEventTracker(client) {
             if (cycleInProgress) return;
             cycleInProgress = true;
             try {
-                // Nothing to poll for unless this server enabled the event
-                // tracker or Discord scheduled events.
-                const guildId = getTrackerConfig().guildId;
-                if (!getServerFeature(guildId, "eventTracker") && !getServerFeature(guildId, "discordEvents")) return;
+                // Nothing to poll for unless a destination server enabled the
+                // event tracker or Discord scheduled events.
+                const trackerGuilds = [getTrackerConfig().guildId, UPLOAD?.guildId].filter(Boolean);
+                const anyEnabled = trackerGuilds.some(id =>
+                    getServerFeature(id, "eventTracker") || getServerFeature(id, "discordEvents")
+                );
+                if (!anyEnabled) return;
 
-                const games = getGames();
+                // One check per universe, delivered to every destination channel.
+                const groups = new Map();
+                for (const game of getGames()) {
+                    if (!groups.has(game.universeId)) groups.set(game.universeId, []);
+                    groups.get(game.universeId).push(game);
+                }
+
                 const configuredStagger = Number(getEventTrackerConfig().requestStaggerMs);
                 const stagger = Number.isFinite(configuredStagger) && configuredStagger >= 0
                     ? configuredStagger
                     : 750;
-                for (const game of games) {
-                    await checkEventTracker(client, game);
+                for (const group of groups.values()) {
+                    await checkEventTracker(client, group[0], group.slice(1));
                     if (stagger) await sleep(stagger);
                 }
             } finally {
@@ -701,7 +729,7 @@ function startEventTracker(client) {
         // Reschedules itself so /admin interval changes apply without a restart.
         const loop = async () => {
             await runCycle();
-            const delay = Math.max(60 * 1000, Number(getIntervalMs()) || 5 * 60 * 1000);
+            const delay = Math.min(2 ** 31 - 1, Math.max(60 * 1000, Number(getIntervalMs()) || 5 * 60 * 1000));
             setTimeout(loop, delay);
         };
 

@@ -307,10 +307,10 @@ const cosmeticCommand = {
                     type: 3,
                     required: false,
                     choices: [{ name: 'Legacy', value: 'Legacy' }, { name: 'Recode', value: 'Recode' }]
-                }
+                },
+                ephemeralOption
             ]
-        },
-        ephemeralOption
+        }
     ]
 };
 
@@ -346,7 +346,15 @@ function applyWikiChoices(options, wikiChoices) {
         .map(option => {
             const copy = { ...option };
             if (Array.isArray(option.options)) copy.options = applyWikiChoices(option.options, wikiChoices);
-            if (option.name === 'wiki') copy.choices = wikiChoices;
+            if (option.name === 'wiki') {
+                if (wikiChoices.length > 25) {
+                    // Discord allows 25 static choices; switch to autocomplete.
+                    copy.autocomplete = true;
+                    delete copy.choices;
+                } else {
+                    copy.choices = wikiChoices;
+                }
+            }
             return copy;
         });
 }

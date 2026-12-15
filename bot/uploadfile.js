@@ -7,7 +7,7 @@ const {
 } = require("../config.js");
 const { fetch, assertJsonResponse } = require("../functions/utils.js");
 const { getBotUserAgent } = require("./name.js");
-const { getServerFeature, getEnabledWikiKeys, getDefaultWikiKey, getServerWiki, getServerWikis, getUploadConfig } = require("../functions/serverConfig.js");
+const { getServerFeature, getEnabledWikiKeys, getDefaultWikiKey, getServerWiki, getServerWikis, getCustomWikis, getUploadConfig } = require("../functions/serverConfig.js");
 
 const {
     ActionRowBuilder,
@@ -71,7 +71,9 @@ const pendingUploads = new Map();
 const sessionCache = new Map();
 const loadingMessages = new Map();
 const titleBlacklistCache = new Map();
-let commandProvidedFilename = null;
+// loading message ID -> { userId, filename } so concurrent /upload runs don't
+// overwrite each other's requested filename.
+const uploadFilenames = new Map();
 
 class UploadError extends Error {}
 
@@ -94,6 +96,27 @@ async function handleUploadInteraction(interaction) {
     if (interaction.isChatInputCommand() && interaction.commandName === COMMAND_NAME) {
         await handleUploadCommand(interaction);
         return true;
+    }
+
+    const uploadScoped =
+        (interaction.isModalSubmit() && [UPLOAD_MODAL_PREFIX, MODIFICATIONS_MODAL_PREFIX, RENAME_MODAL_PREFIX, CATEGORIES_MODAL_PREFIX]
+            .some(prefix => interaction.customId.startsWith(prefix))) ||
+        (interaction.isStringSelectMenu() && interaction.customId.startsWith("upload:mods:")) ||
+        (interaction.isButton() && interaction.customId.startsWith("upload:"));
+
+    if (uploadScoped) {
+        // Deny stays available so a pending upload can always be cleaned up.
+        const isCleanup = interaction.isButton() && interaction.customId.startsWith("upload:deny:");
+        if (!isCleanup) {
+            if (interaction.guildId !== UPLOAD?.guildId) {
+                await interaction.reply({ content: "This form is not available in this server.", flags: MessageFlags.Ephemeral }).catch(() => {});
+                return true;
+            }
+            if (!getServerFeature(interaction.guildId, "uploads")) {
+                await interaction.reply({ content: "Uploads are disabled in this server.", flags: MessageFlags.Ephemeral }).catch(() => {});
+                return true;
+            }
+        }
     }
 
     if (interaction.isModalSubmit() && interaction.customId.startsWith(UPLOAD_MODAL_PREFIX)) {
@@ -151,7 +174,7 @@ async function handleUploadCommand(interaction) {
         }).catch(() => {});
     }
 
-    commandProvidedFilename = null;
+    let providedFilename = null;
     const nameOption = interaction.options.data.some(option => option.name === "name")
         ? interaction.options.getString("name")
         : null;
@@ -161,11 +184,17 @@ async function handleUploadCommand(interaction) {
             value = value.replace(/^file:/i, "").trim();
         }
         if (value && value !== "-") {
-            commandProvidedFilename = value;
+            providedFilename = value;
         }
     }
 
-    const loadingMessage = await sendLoadingMessage(interaction);
+    const loadingMessage = await sendLoadingMessage(interaction, providedFilename);
+    if (loadingMessage && providedFilename) {
+        if (uploadFilenames.size > 100) {
+            uploadFilenames.delete(uploadFilenames.keys().next().value);
+        }
+        uploadFilenames.set(loadingMessage.id, { userId: interaction.user.id, filename: providedFilename });
+    }
 
     try {
         await interaction.showModal(buildUploadModal(loadingMessage?.id, interaction.guildId));
@@ -188,8 +217,8 @@ async function handleUploadCommand(interaction) {
  * Sends the public "is uploading a file" message and remembers it by id so the
  * upload preview can edit it once the upload finishes.
  */
-async function sendLoadingMessage(interaction) {
-    const files = commandProvidedFilename ? [{ filename: commandProvidedFilename }] : [];
+async function sendLoadingMessage(interaction, filename = null) {
+    const files = filename ? [{ filename }] : [];
     try {
         const message = await interaction.channel?.send({
             content: formatUploadingContent(interaction.user.username, files),
@@ -318,12 +347,19 @@ async function handleUploadModal(interaction) {
 
         const description = (interaction.fields.getTextInputValue("upload:description") || "").trim();
 
-        const customFilename = commandProvidedFilename || null;
+        const filenameRecord = uploadFilenames.get(loadingMessageId);
+        uploadFilenames.delete(loadingMessageId);
+        const customFilename = filenameRecord && filenameRecord.userId === interaction.user.id
+            ? filenameRecord.filename
+            : null;
 
         let files = [];
         if (uploadedFiles.size > 0) {
+            let remaining = getMaxTotalBytes();
             for (const attachment of uploadedFiles.values()) {
-                files.push(await downloadAttachment(attachment, customFilename));
+                const file = await downloadAttachment(attachment, customFilename, remaining);
+                remaining -= file.buffer.length;
+                files.push(file);
             }
         } else if (isSvgMarkup(imageUrl)) {
             files.push(createSvgFileFromMarkup(imageUrl, customFilename));
@@ -805,6 +841,16 @@ async function handleUploadButton(interaction) {
             }).catch(() => {});
         }
 
+        // The wiki may have been disabled or removed since the preview.
+        const catalogue = getServerWikis(UPLOAD?.guildId);
+        const unavailable = pending.targetWikiKeys.filter(key => !catalogue[key]);
+        if (unavailable.length > 0) {
+            return interaction.reply({
+                content: `Cannot upload: ${unavailable.map(key => `\`${key}\``).join(", ")} is no longer available in this server. Run /upload again.`,
+                flags: MessageFlags.Ephemeral
+            }).catch(() => {});
+        }
+
         pending.processing = true;
         clearPending(pendingId);
 
@@ -1052,17 +1098,20 @@ function buildFileWikitext(user, description, license, categories = []) {
 
 // FILE PREPARATION
 
-async function downloadAttachment(attachment, customFilename) {
+async function downloadAttachment(attachment, customFilename, budget = getMaxTotalBytes()) {
     if (!attachment?.url) {
         throw new UploadError("Discord did not provide a download URL for one of the uploaded files.");
     }
 
     const declaredSize = Number(attachment.size);
-    if (Number.isFinite(declaredSize) && declaredSize > getMaxTotalBytes()) {
+    if (Number.isFinite(declaredSize) && declaredSize > getMaxFileBytes()) {
         throw new UploadError(`\`${attachment.name || "file"}\` is ${formatBytes(declaredSize)}. The per-file limit is ${formatBytes(getMaxFileBytes())}.`);
     }
+    if (Number.isFinite(declaredSize) && declaredSize > budget) {
+        throw new UploadError(`\`${attachment.name || "file"}\` is ${formatBytes(declaredSize)}, but only ${formatBytes(budget)} is left of the upload limit.`);
+    }
 
-    const buffer = await downloadToBuffer(attachment.url, getMaxFileBytes(), attachment.name || "file");
+    const buffer = await downloadToBuffer(attachment.url, Math.min(getMaxFileBytes(), budget), attachment.name || "file");
     const mime = normalizeMime(attachment.contentType) || inferMimeFromFilename(attachment.name);
     const effectiveFilename = customFilename || (attachment.name || filenameFromUrl(attachment.url));
 
@@ -1386,14 +1435,17 @@ class CookieJar {
 
 function getCredentials(wikiKey) {
     const suffix = String(wikiKey || "").toUpperCase().replace(/[^A-Z0-9]/g, "_");
+    // Custom wikis must have their own credential pair; the global one is only
+    // for the deployment's built-in wikis.
+    const isCustom = Boolean(getCustomWikis(UPLOAD?.guildId)?.[wikiKey]);
     return {
-        username: process.env[`WIKI_BOT_USERNAME_${suffix}`] || process.env.WIKI_BOT_USERNAME || "",
-        password: process.env[`WIKI_BOT_PASSWORD_${suffix}`] || process.env.WIKI_BOT_PASSWORD || ""
+        username: process.env[`WIKI_BOT_USERNAME_${suffix}`] || (isCustom ? "" : process.env.WIKI_BOT_USERNAME) || "",
+        password: process.env[`WIKI_BOT_PASSWORD_${suffix}`] || (isCustom ? "" : process.env.WIKI_BOT_PASSWORD) || ""
     };
 }
 
 function hasAnyUploadCredentials() {
-    return Object.keys(WIKIS).some(wikiKey => {
+    return Object.keys(getServerWikis(UPLOAD?.guildId)).some(wikiKey => {
         const credentials = getCredentials(wikiKey);
         return Boolean(credentials.username && credentials.password);
     });
@@ -1454,12 +1506,15 @@ function getSessionTtlMs() {
 const TITLEBLACKLIST_TTL_MS = 10 * 60 * 1000;
 
 async function getWikiSession(wikiKey, wikiConfig, force = false) {
-    const cached = sessionCache.get(wikiKey);
+    // Sessions are scoped to the endpoint they were created for, so changing a
+    // wiki's API endpoint never reuses an old login.
+    const cacheKey = `${wikiKey}@${wikiConfig?.apiEndpoint || ""}`;
+    const cached = sessionCache.get(cacheKey);
     if (!force && cached && Date.now() - cached.createdAt < getSessionTtlMs()) {
         return cached;
     }
     const session = await loginToWiki(wikiKey, wikiConfig);
-    sessionCache.set(wikiKey, session);
+    sessionCache.set(cacheKey, session);
     return session;
 }
 
@@ -1583,7 +1638,9 @@ async function uploadFileToWiki(wikiKey, wikiConfig, file, pending) {
         if (err.code !== "badtoken" && !/badtoken|notoken/i.test(String(err.message))) {
             throw err;
         }
-        sessionCache.delete(wikiKey);
+        for (const key of [...sessionCache.keys()]) {
+            if (key.startsWith(`${wikiKey}@`)) sessionCache.delete(key);
+        }
         session = await getWikiSession(wikiKey, wikiConfig, true);
         return performUpload(session, wikiConfig, wikiKey, file, pending);
     }

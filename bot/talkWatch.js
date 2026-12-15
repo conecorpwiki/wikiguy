@@ -47,7 +47,8 @@ const EXCLUDED_TALK_NAMESPACES = new Set([3]);
 const EXCLUDED_TALK_NAMESPACE_NAMES = new Set(["blog talk", "user blog talk"]);
 const FALLBACK_TALK_NAMESPACES = [1, 5, 7, 9, 11, 13, 15];
 const NAMESPACE_CACHE_MS = 60 * 60 * 1000;
-let talkNamespacesCache = { ids: null, expiresAt: 0 };
+// apiEndpoint -> { ids, expiresAt }, so each wiki keeps its own discovery result.
+const talkNamespacesCache = new Map();
 
 const STATE_FILE = resolveStateFile("talk-watch-state.json", ["talk-watch-state.json"]);
 const MAX_MESSAGE_LENGTH = 2000;
@@ -105,8 +106,14 @@ function saveState(state) {
             processedIds: (state.processedIds || []).slice(-MAX_PROCESSED_IDS),
             lastCheck: state.lastCheck || null,
         };
-        fs.writeFileSync(STATE_FILE, JSON.stringify(data, null, 2));
+        const tempPath = `${STATE_FILE}.tmp`;
+        fs.writeFileSync(tempPath, JSON.stringify(data, null, 2));
+        // Rename only after the write succeeded, so a failure keeps the last checkpoint.
+        fs.renameSync(tempPath, STATE_FILE);
     } catch (err) {
+        try {
+            fs.rmSync(`${STATE_FILE}.tmp`, { force: true });
+        } catch {}
         console.error("talkWatch: failed to write state file:", err.message);
     }
 }
@@ -116,8 +123,9 @@ function saveState(state) {
 // Discovers the wiki's talk namespaces from siteinfo so custom talk namespaces
 // are included automatically. Cached for an hour; falls back to the built-ins.
 async function getTalkNamespaces(wikiConfig) {
-    if (talkNamespacesCache.ids && Date.now() < talkNamespacesCache.expiresAt) {
-        return talkNamespacesCache.ids;
+    const cached = talkNamespacesCache.get(wikiConfig.apiEndpoint);
+    if (cached?.ids && Date.now() < cached.expiresAt) {
+        return cached.ids;
     }
     try {
         const params = new URLSearchParams({
@@ -142,7 +150,7 @@ async function getTalkNamespaces(wikiConfig) {
             .map(namespace => Number(namespace.id))
             .sort((left, right) => left - right);
         if (ids.length) {
-            talkNamespacesCache = { ids, expiresAt: Date.now() + NAMESPACE_CACHE_MS };
+            talkNamespacesCache.set(wikiConfig.apiEndpoint, { ids, expiresAt: Date.now() + NAMESPACE_CACHE_MS });
             return ids;
         }
     } catch (err) {
@@ -724,11 +732,15 @@ async function checkForNewTopics(client) {
     }
 
     const state = loadState();
+    // Capture the scan start so the checkpoint never moves past changes that a
+    // slow wiki query did not cover yet.
+    const scanStartedAt = new Date().toISOString();
     // One shared time window for every watched wiki.
     const lastCheckMs = Date.parse(state.lastCheck);
     const sinceMs = !state.fresh && Number.isFinite(lastCheckMs) ? lastCheckMs - OVERLAP_MS : null;
 
     const pending = [];
+    let hadFailure = false;
     for (const wikiKey of wikiKeys) {
         const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
         if (!wikiConfig) continue;
@@ -736,10 +748,13 @@ async function checkForNewTopics(client) {
             const changes = await getNewTopicChanges(wikiConfig, wikiKey, state, sinceMs);
             if (changes.length) pending.push({ wikiKey, wikiConfig, changes });
         } catch (err) {
+            hadFailure = true;
             console.error(`talkWatch: failed to fetch recent changes for ${wikiKey}:`, err.message);
         }
     }
-    state.lastCheck = new Date().toISOString();
+    // On failure keep the old checkpoint so the failed interval is queried again;
+    // processed IDs stop successful wikis from being announced twice.
+    if (!hadFailure) state.lastCheck = scanStartedAt;
 
     if (!pending.length) {
         saveState(state);
@@ -804,20 +819,17 @@ async function checkForNewTopics(client) {
 }
 
 function startTalkWatch(client) {
-    if (!getTalkChannelId()) {
-        console.warn("talkWatch: TALK_CHANNEL_ID is not set, watcher disabled.");
-        return;
-    }
-    // Reschedules itself so /admin interval changes apply without a restart.
+    // Reschedules itself so /admin changes (channel, interval, enabled) apply
+    // without a restart - even when no channel was configured at startup.
     const loop = async () => {
-        if (getServerFeature(UPLOAD?.guildId, "talkWatch")) {
+        if (getTalkChannelId() && getServerFeature(UPLOAD?.guildId, "talkWatch")) {
             try {
                 await checkForNewTopics(client);
             } catch (error) {
                 console.error("talkWatch: check failed:", error.message);
             }
         }
-        const delay = Math.max(60 * 1000, Number(getWatcherInterval(UPLOAD?.guildId, "talk")) || 5 * 60 * 1000);
+        const delay = Math.min(2 ** 31 - 1, Math.max(60 * 1000, Number(getWatcherInterval(UPLOAD?.guildId, "talk")) || 5 * 60 * 1000));
         setTimeout(loop, delay);
     };
     loop();

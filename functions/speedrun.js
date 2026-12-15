@@ -353,9 +353,11 @@ async function handleSpeedrunRequest(interaction, gameKey, categoryId, levelId =
         leaderboardSection.addTextDisplayComponents([new TextDisplayBuilder().setContent(description)]);
 
         const wikiConfig = getServerWiki(interaction.guildId, GAME_WIKI_MAP[gameKey]);
-        const mapPage = await getPageData(mainTitle, wikiConfig);
-        if (mapPage?.imageUrl) {
-            leaderboardSection.setThumbnailAccessory(thumbnail => thumbnail.setURL(mapPage.imageUrl));
+        if (wikiConfig) {
+            const mapPage = await getPageData(mainTitle, wikiConfig).catch(() => null);
+            if (mapPage?.imageUrl) {
+                leaderboardSection.setThumbnailAccessory(thumbnail => thumbnail.setURL(mapPage.imageUrl));
+            }
         }
         container.addSectionComponents(leaderboardSection);
 
