@@ -443,7 +443,7 @@ function parseWikiMap(value) {    const map = {};
     for (const rawLine of String(value || "").split(/\r?\n/)) {
         const line = rawLine.trim();
         if (!line || line === "{" || line === "}") continue;
-        const match = line.match(/^"?(\d{17,20})"?\s*:\s*"([A-Za-z0-9-]+)"?\s*,?$/);
+        const match = line.match(/^"?(\d{17,20})"?\s*:\s*"?([A-Za-z0-9_.-]+)"?\s*,?$/);
         if (!match) {
             return { error: `Line \`${line.slice(0, 60)}\` must look like \`123456789012345678: wiki-key,\`.` };
         }
