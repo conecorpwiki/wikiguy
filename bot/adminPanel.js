@@ -546,6 +546,9 @@ function buildModal(type, guild) {
                         default: getSpeedrunPresetEnabled(guild.id, name)
                     }))
                 })
+            ),
+            new LabelBuilder().setLabel("Button emoji ID (empty = default)").setTextInputComponent(
+                textInput({ id: "speedrunEmoji", value: getServerConfig(guild.id).speedrunEmoji || "" })
             )
         );
     } else if (type === "watchers") {
@@ -620,7 +623,7 @@ function buildModal(type, guild) {
     } else if (type === "addwiki") {
         modal.setTitle("Add wikis").addComponents(
             new TextDisplayBuilder().setContent(
-                "Add one or more wikis as JSON. Each key is the wiki key; `name`, `baseUrl`, `apiEndpoint` and `articlePath` are required, `prefix` is optional (defaults to the key)."
+                "Add one or more wikis as JSON. Each key is the wiki key; `name`, `baseUrl`, `apiEndpoint` and `articlePath` are required. `prefix` (defaults to the key) and `emoji` (a custom emoji ID) are optional."
             )
         ).addLabelComponents(
             new LabelBuilder().setLabel("Wikis (JSON)").setTextInputComponent(
@@ -733,8 +736,15 @@ async function handleAdminModal(interaction) {
     } else if (type === "speedrun") {
         const selected = interaction.fields.getCheckboxGroup("speedrun");
         const speedrunPresets = getAvailableSpeedrunPresets(guildId).filter(name => selected.includes(name));
-        saveOk = setServerOverrides(guildId, { speedrunPresets });
-        registrationChanged = true;
+        const emojiId = interaction.fields.getTextInputValue("speedrunEmoji").trim();
+        if (emojiId && !/^\d{17,20}$/.test(emojiId)) {
+            errorMessage = "The emoji ID must be a numeric Discord emoji ID.";
+        } else if (emojiId && interaction.client?.emojis?.cache?.size && !interaction.client.emojis.cache.has(emojiId)) {
+            errorMessage = "The bot cannot see an emoji with that ID. Make sure it is from a server the bot is in.";
+        } else {
+            saveOk = setServerOverrides(guildId, { speedrunPresets, speedrunEmoji: emojiId || null });
+            registrationChanged = true;
+        }
     } else if (type === "watchers") {
         const deletionChannelId = interaction.fields.getTextInputValue("deletionChannelId").trim();
         const talkChannelId = interaction.fields.getTextInputValue("talkChannelId").trim();

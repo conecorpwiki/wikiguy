@@ -1,8 +1,6 @@
 const { fetch, assertJsonResponse } = require("./utils.js");
 const { ContainerBuilder, SectionBuilder, TextDisplayBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require("discord.js");
-const { EMOJIS } = require("../config.js");
-const { getServerWiki } = require("./serverConfig.js");
-const { getBotUserAgent } = require("../bot/name.js");
+const { getServerWiki, getSpeedrunEmoji } = require("./serverConfig.js");const { getBotUserAgent } = require("../bot/name.js");
 const { getPageData } = require("./page.js");
 
 const SB64_CATEGORY_IDS = {
@@ -366,7 +364,8 @@ async function handleSpeedrunRequest(interaction, gameKey, categoryId, levelId =
             .setLabel("View list")
             .setStyle(ButtonStyle.Link)
             .setURL(leaderboard.weblink);
-        if (EMOJIS?.speedrun) button.setEmoji(EMOJIS.speedrun);
+        const emojiId = getSpeedrunEmoji(interaction.guildId);
+        if (emojiId) button.setEmoji(emojiId);
         row.addComponents(button);
 
         container.addActionRowComponents(row);

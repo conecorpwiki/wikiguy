@@ -13,7 +13,8 @@ const {
     EVENT_TRACKER,
     CONFIG_BACKUP,
     DELETION_CHANNEL_ID,
-    TALK_CHANNEL_ID
+    TALK_CHANNEL_ID,
+    EMOJIS
 } = require("../config.js");
 
 const DATA_DIR = path.join(__dirname, "..", "data");
@@ -467,6 +468,12 @@ function getTrackerRoleId(guildId) {
     return config.trackerRoleId || TRACKER?.roleId || null;
 }
 
+// Custom emoji shown on /speedrun buttons (falls back to config.js).
+function getSpeedrunEmoji(guildId) {
+    const config = getServerConfig(guildId);
+    return config.speedrunEmoji || EMOJIS?.speedrun || null;
+}
+
 function isAdminUser(userId) {
     return ADMIN_USER_IDS.map(String).includes(String(userId));
 }
@@ -557,6 +564,7 @@ module.exports = {
     getDefaultWikiKey,
     getServerProfile,
     getTrackerRoleId,
+    getSpeedrunEmoji,
     isAdminUser,
     applyServerProfile,
     captureServerProfile

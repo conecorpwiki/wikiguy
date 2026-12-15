@@ -91,6 +91,7 @@ const CONFIG_BACKUP = {
 //   commands               - { commandName: true/false }
 //   features               - { featureName: true/false }
 //   speedrunPresets        - ["conecorp"] (a { presetName: true/false } map also works)
+//   speedrunEmoji          - custom emoji ID for /speedrun buttons
 //   trackerRoleId          - role pinged by the Roblox tracker in this server
 //   deletionChannelId      - deletion watcher channel (falls back to config.js)
 //   talkChannelId          - talk page watcher channel (falls back to config.js)
@@ -106,6 +107,7 @@ const editMe = {
         commands: {},
         features: {},
         speedrunPresets: ["conecorp"],
+        speedrunEmoji: null,
         trackerRoleId: null,
         deletionChannelId: null,
         talkChannelId: null

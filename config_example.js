@@ -76,6 +76,7 @@ const editMe = {
         commands: {},      // { commandName: true/false }
         features: {},      // { featureName: true/false }
         speedrunPresets: [], // ["conecorp"] or { presetName: true/false }
+        speedrunEmoji: null, // custom emoji ID for /speedrun buttons
         trackerRoleId: null, // role pinged by the Roblox tracker
         deletionChannelId: null, // falls back to DELETION_CHANNEL_ID
         talkChannelId: null     // falls back to TALK_CHANNEL_ID

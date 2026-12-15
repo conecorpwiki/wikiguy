@@ -188,7 +188,7 @@ function sanitizeConfig(raw) {
         if (presets && Object.keys(presets).length > 0) out.speedrunPresets = presets;
     }
 
-    for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId"]) {
+    for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId", "speedrunEmoji"]) {
         if (ID_PATTERN.test(String(raw[key] || ""))) out[key] = String(raw[key]);
     }
 
