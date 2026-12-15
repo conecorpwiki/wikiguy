@@ -28,7 +28,9 @@ const SHORT_KEYS = {
     upload: "u",
     tracker: "t",
     eventTracker: "e",
-    cosmeticWiki: "ck"
+    cosmeticWiki: "ck",
+    speedrunEmoji: "se",
+    removedWikis: "rw"
 };
 const LONG_KEYS = Object.fromEntries(Object.entries(SHORT_KEYS).map(([long, short]) => [short, long]));
 
@@ -158,6 +160,9 @@ function sanitizeConfig(raw) {
     }
     if (Array.isArray(raw.wikis)) {
         out.wikis = [...new Set(raw.wikis.filter(key => typeof key === "string" && KEY_PATTERN.test(key)))].slice(0, 50);
+    }
+    if (Array.isArray(raw.removedWikis)) {
+        out.removedWikis = [...new Set(raw.removedWikis.filter(key => typeof key === "string" && KEY_PATTERN.test(key)))].slice(0, 50);
     }
 
     if (raw.wikiMap && typeof raw.wikiMap === "object" && !Array.isArray(raw.wikiMap)) {

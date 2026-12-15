@@ -72,6 +72,20 @@ const ADD_WIKI_PREFILL = JSON.stringify(ADD_WIKI_TEMPLATE, null, 2);
 
 const isHttpUrl = value => typeof value === "string" && /^https?:\/\/\S+$/i.test(value);
 
+// Sections offered by the Export config modal.
+const EXPORT_SECTIONS = {
+    wikis: { label: "Wikis", description: "Enabled wikis, default wiki and wiki map", keys: ["wikis", "defaultWiki", "wikiMap"] },
+    customWikis: { label: "Custom wikis", description: "Presets added or removed with /admin", keys: ["customWikis", "removedWikis"] },
+    commands: { label: "Commands", description: "Per-command toggles", keys: ["commands"] },
+    features: { label: "Features", description: "Background feature toggles", keys: ["features"] },
+    speedrun: { label: "Speedrun", description: "Presets and button emoji", keys: ["speedrunPresets", "speedrunEmoji"] },
+    profile: { label: "Profile", description: "Nickname, bio, avatar and banner", keys: ["name", "bio", "pfp", "banner"] },
+    upload: { label: "Upload", description: "Upload limits and expiry", keys: ["upload"] },
+    tracker: { label: "Tracker", description: "Tracker settings and event tracker", keys: ["tracker", "eventTracker", "trackerRoleId"] },
+    watchers: { label: "Watchers", description: "Deletion and talk page channels", keys: ["deletionChannelId", "talkChannelId"] },
+    cosmetic: { label: "Cosmetic", description: "Wiki used for outfit lookups", keys: ["cosmeticWiki"] }
+};
+
 // Short explanations for the features checkbox group.
 const FEATURE_DESCRIPTIONS = {
     inlineText: "Reply to [[Page]] and {{Template}} messages",
@@ -637,8 +651,22 @@ function buildModal(type, guild) {
         modal.setTitle("Remove a wiki").addComponents(
             new TextDisplayBuilder().setContent(`Wiki keys:\n${formatWikiKeyList(guild.id)}`.slice(0, 4000))
         ).addLabelComponents(
-            new LabelBuilder().setLabel("Key of the wiki to remove").setTextInputComponent(
+            new LabelBuilder().setLabel("Wiki keys to remove (comma separated)").setTextInputComponent(
                 textInput({ id: "wikiKey" })
+            )
+        );
+    } else if (type === "export") {
+        modal.setTitle("Export configuration").addLabelComponents(
+            new LabelBuilder().setLabel("What to include").setCheckboxGroupComponent(
+                checkboxGroup({
+                    id: "exportSections",
+                    options: Object.entries(EXPORT_SECTIONS).map(([key, section]) => ({
+                        label: section.label,
+                        value: key,
+                        description: section.description,
+                        default: true
+                    }))
+                })
             )
         );
     } else if (type === "wikimap") {
@@ -931,16 +959,46 @@ async function handleAdminModal(interaction) {
             }
         }
     } else if (type === "removewiki") {
-        const key = interaction.fields.getTextInputValue("wikiKey").trim().toLowerCase();
-        if (!key) {
-            errorMessage = "A wiki key is required.";
-        } else if (getRemovedWikiKeys(guildId).includes(key)) {
-            errorMessage = `\`${key}\` is already removed. Use Reset to config.js to restore it.`;
-        } else if (!removeWiki(guildId, key)) {
-            errorMessage = `No wiki named \`${key}\` exists in this server.\n${formatWikiKeyList(guildId)}`;
+        const keys = [...new Set(interaction.fields.getTextInputValue("wikiKey")
+            .split(",")
+            .map(key => key.trim().toLowerCase())
+            .filter(Boolean))];
+
+        if (keys.length === 0) {
+            errorMessage = "At least one wiki key is required.";
         } else {
-            registrationChanged = true;
+            const catalogue = getServerWikis(guildId);
+            const alreadyRemoved = getRemovedWikiKeys(guildId);
+            const problems = [];
+            for (const key of keys) {
+                if (alreadyRemoved.includes(key)) problems.push(`\`${key}\` is already removed`);
+                else if (!catalogue[key]) problems.push(`\`${key}\` does not exist`);
+            }
+
+            if (problems.length > 0) {
+                errorMessage = `${problems.join("\n")}\n${formatWikiKeyList(guildId)}`;
+            } else {
+                const removed = keys.filter(key => removeWiki(guildId, key));
+                registrationChanged = removed.length > 0;
+                if (removed.length > 0) {
+                    successNote = `Removed ${removed.length} wiki${removed.length === 1 ? "" : "s"}.`;
+                }
+            }
         }
+    } else if (type === "export") {
+        const selected = interaction.fields.getCheckboxGroup("exportSections");
+        const saved = getSavedConfig(guildId);
+        const filtered = {};
+        for (const section of selected) {
+            for (const key of EXPORT_SECTIONS[section]?.keys || []) {
+                if (saved[key] !== undefined) filtered[key] = saved[key];
+            }
+        }
+        if (Object.keys(filtered).length === 0) {
+            return replyError(interaction, "Nothing selected has saved settings to export.");
+        }
+        const code = exportConfig(filtered);
+        return interaction.editReply({ components: [buildExportView(interaction.guild, code)] }).catch(() => {});
     } else if (type === "wikimap") {
         const parsed = parseWikiMap(interaction.fields.getTextInputValue("wikiMap"));
         if (parsed.error) {
@@ -1028,19 +1086,13 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId === EXPORT_ID) {
         if (!hasAdminAccess(interaction)) return true;
-        await interaction.deferUpdate().catch(() => {});
-        const saved = getSavedConfig(interaction.guildId);
-        if (Object.keys(saved).length === 0) {
-            await refreshPanel(interaction, "Nothing to export yet: change a setting first.");
-            return true;
+        const modal = buildModal("export", interaction.guild);
+        if (modal) {
+            await interaction.showModal(modal).catch(error =>
+                console.warn("Failed to show the export modal:", error.message)
+            );
         }
-        const code = exportConfig(saved);
-        return interaction.editReply({ components: [buildExportView(interaction.guild, code)] })
-            .then(() => true)
-            .catch(error => {
-                console.warn("Failed to show the configuration code:", error.message);
-                return true;
-            });
+        return true;
     }
 
     if (interaction.isButton?.() && interaction.customId === BACK_ID) {
