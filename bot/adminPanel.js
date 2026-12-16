@@ -775,13 +775,8 @@ function buildModal(type, guild) {
         );
     } else if (type === "talkwatcher") {
         const talkLabels = [
-            new LabelBuilder().setLabel("Talk page watcher channel").setChannelSelectMenuComponent(
-                new ChannelSelectMenuBuilder()
-                    .setCustomId("talkChannel")
-                    .setMinValues(0)
-                    .setMaxValues(1)
-                    .setRequired(false)
-                    .setDefaultChannels(...(getWatcherChannel(guild.id, "talk") ? [getWatcherChannel(guild.id, "talk")] : []))
+            new LabelBuilder().setLabel("Talk page watcher channel ID").setDescription("A channel, forum post or thread ID").setTextInputComponent(
+                textInput({ id: "talkChannelId", value: getWatcherChannel(guild.id, "talk") || "" })
             ),
             new LabelBuilder().setLabel("Talk check interval (minutes)").setTextInputComponent(
                 textInput({ id: "talkIntervalMinutes", value: minutesValue(getWatcherInterval(guild.id, "talk")) })
@@ -808,13 +803,8 @@ function buildModal(type, guild) {
         modal.setTitle("Talk watcher").addLabelComponents(talkLabels);
     } else if (type === "deletionwatcher") {
         const deletionLabels = [
-            new LabelBuilder().setLabel("Deletion watcher channel").setChannelSelectMenuComponent(
-                new ChannelSelectMenuBuilder()
-                    .setCustomId("deletionChannel")
-                    .setMinValues(0)
-                    .setMaxValues(1)
-                    .setRequired(false)
-                    .setDefaultChannels(...(getWatcherChannel(guild.id, "deletion") ? [getWatcherChannel(guild.id, "deletion")] : []))
+            new LabelBuilder().setLabel("Deletion watcher channel ID").setDescription("A channel, forum post or thread ID").setTextInputComponent(
+                textInput({ id: "deletionChannelId", value: getWatcherChannel(guild.id, "deletion") || "" })
             ),
             new LabelBuilder().setLabel("Deletion check interval (minutes)").setTextInputComponent(
                 textInput({ id: "deletionIntervalMinutes", value: minutesValue(getWatcherInterval(guild.id, "deletion")) })
@@ -1336,31 +1326,35 @@ async function handleAdminModal(interaction) {
             registrationChanged = true;
         }
     } else if (type === "talkwatcher") {
-        const talkChannel = interaction.fields.getSelectedChannels("talkChannel", false)?.first?.() || null;
+        const talkChannelId = interaction.fields.getTextInputValue("talkChannelId").trim();
         const talkInterval = Number(interaction.fields.getTextInputValue("talkIntervalMinutes"));
         const talkWikis = interaction.fields.getStringSelectValues("talkWikis");
-        if (!(talkInterval > 0)) {
+        if (talkChannelId && !/^\d{17,20}$/.test(talkChannelId)) {
+            errorMessage = "The channel ID must be a numeric Discord ID (channel, forum post or thread).";
+        } else if (!(talkInterval > 0)) {
             errorMessage = "The check interval must be a positive number of minutes.";
         } else if (talkInterval > MAX_INTERVAL_MINUTES) {
             errorMessage = `The check interval must be at most ${MAX_INTERVAL_MINUTES} minutes.`;
         } else {
             saveOk = setServerOverrides(guildId, {
-                talkChannelId: talkChannel?.id || null,
+                talkChannelId: talkChannelId || null,
                 talkCheckIntervalMs: talkInterval * 60000,
                 talkWikis: talkWikis.length > 0 ? talkWikis : null
             });
         }
     } else if (type === "deletionwatcher") {
-        const deletionChannel = interaction.fields.getSelectedChannels("deletionChannel", false)?.first?.() || null;
+        const deletionChannelId = interaction.fields.getTextInputValue("deletionChannelId").trim();
         const deletionInterval = Number(interaction.fields.getTextInputValue("deletionIntervalMinutes"));
         const deletionWiki = interaction.fields.getStringSelectValues("deletionWiki")[0] || null;
-        if (!(deletionInterval > 0)) {
+        if (deletionChannelId && !/^\d{17,20}$/.test(deletionChannelId)) {
+            errorMessage = "The channel ID must be a numeric Discord ID (channel, forum post or thread).";
+        } else if (!(deletionInterval > 0)) {
             errorMessage = "The check interval must be a positive number of minutes.";
         } else if (deletionInterval > MAX_INTERVAL_MINUTES) {
             errorMessage = `The check interval must be at most ${MAX_INTERVAL_MINUTES} minutes.`;
         } else {
             saveOk = setServerOverrides(guildId, {
-                deletionChannelId: deletionChannel?.id || null,
+                deletionChannelId: deletionChannelId || null,
                 deletionCheckIntervalMs: deletionInterval * 60000,
                 deletionWiki: deletionWiki || null
             });
