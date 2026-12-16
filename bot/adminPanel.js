@@ -53,6 +53,7 @@ const {
 } = require("../functions/serverConfig.js");
 const { exportConfig, importConfig } = require("../functions/configTransfer.js");
 const { syncGuildCommands, COMMAND_DESCRIPTIONS } = require("./commands.js");
+const { getVersion } = require("./version.js");
 
 const EDIT_PREFIX = "admin:edit:";
 const MODAL_PREFIX = "admin:modal:";
@@ -272,9 +273,21 @@ function buildPanel(guild, note = null) {
 
 function buildPanelPayload(guild, { ephemeral = true, note = null } = {}) {
     return {
-        components: [buildPanel(guild, note)],
+        components: buildPanelComponents(guild, note),
         flags: MessageFlags.IsComponentsV2 | (ephemeral ? MessageFlags.Ephemeral : 0)
     };
+}
+
+// The panel container plus a version line after it.
+function buildPanelComponents(guild, note = null) {
+    const version = getVersion();
+    const versionLine = version.full
+        ? `-# Version [${version.short}](<${version.url}>)`
+        : `-# Version ${version.short}`;
+    return [
+        buildPanel(guild, note),
+        new TextDisplayBuilder().setContent(versionLine)
+    ];
 }
 
 // Minimal view shown by Export config: heading, the code, and a Back button.
@@ -925,10 +938,16 @@ function buildModal(type, guild) {
 }
 
 async function refreshPanel(interaction, note = null) {
-    return interaction.editReply({ components: [buildPanel(interaction.guild, note)] })
-        .catch(error => {
-            console.warn("Failed to update the admin panel:", error.message);
-        });
+    try {
+        await interaction.editReply({ components: buildPanelComponents(interaction.guild, note) });
+    } catch (error) {
+        console.warn("Failed to update the admin panel:", error.rawError ? JSON.stringify(error.rawError) : error.message);
+        // Never leave the user with a generic Discord error.
+        await interaction.followUp({
+            content: note || "Settings saved, but the panel could not be updated. Run /setup again.",
+            flags: MessageFlags.Ephemeral
+        }).catch(() => {});
+    }
 }
 
 // Works both before and after an interaction has been acknowledged.
@@ -950,7 +969,7 @@ async function syncGuildCommandsOrReport(guild) {
         await syncGuildCommands(guild);
         return null;
     } catch (error) {
-        console.warn("Failed to re-register commands:", error.message);
+        console.warn("Failed to re-register commands:", error.rawError ? JSON.stringify(error.rawError) : error.message);
         return `Could not update this server's slash commands: ${error.message}`;
     }
 }
