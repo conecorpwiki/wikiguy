@@ -5,6 +5,7 @@ const {
     ContainerBuilder,
     GuildScheduledEventEntityType,
     GuildScheduledEventPrivacyLevel,
+    GuildScheduledEventStatus,
     MessageFlags,
     PermissionFlagsBits,
     TextDisplayBuilder
@@ -484,8 +485,13 @@ async function reconcileDiscordEvents(guild, events, mapping) {
 
         // Adopt an existing event when the state file lost its mapping.
         if (mapping[event.id] !== discordEvent.id) mapping[event.id] = discordEvent.id;
-        // Discord won't let us edit events that already started or ended.
-        if (typeof discordEvent.isScheduled === "function" && !discordEvent.isScheduled()) continue;
+        // Discord won't let us edit events that already started or ended, with
+        // one exception: an active event whose Roblox time moved into the
+        // future can have its scheduled time corrected.
+        if (typeof discordEvent.isScheduled === "function" && !discordEvent.isScheduled()) {
+            const movedToFuture = options.scheduledStartTime.getTime() > Date.now();
+            if (discordEvent.status !== GuildScheduledEventStatus.Active || !movedToFuture) continue;
+        }
         if (!scheduledEventNeedsUpdate(discordEvent, options)) continue;
         try {
             await guild.scheduledEvents.edit(discordEvent.id, options);

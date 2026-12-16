@@ -655,6 +655,12 @@ async function resolveTarget(client, state) {
         return null;
     }
 
+    // The destination must stay in the upload server.
+    if (channel?.guildId && String(channel.guildId) !== String(UPLOAD?.guildId)) {
+        console.error(`talkWatch: channel ${channel.id} is not in the configured server; skipping.`);
+        return null;
+    }
+
     if (channel?.type === ChannelType.GuildForum) {
         const post = await resolveForumPost(client, channel, state.forumThreadId);
         if (!post) return null;

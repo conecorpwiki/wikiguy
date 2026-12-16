@@ -12,13 +12,19 @@ const { getBotName } = require("./name.js");
 // instead of sent again.
 const STATE_PATH = path.join(__dirname, "..", "data", "intro-messages.json");
 
+let lastKnownState = {};
+
 function loadState() {
     try {
         const parsed = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
-        return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-        return {};
+        lastKnownState = parsed && typeof parsed === "object" ? parsed : {};
+    } catch (error) {
+        // Keep the last readable snapshot; an empty state would drop records.
+        if (error.code !== "ENOENT") {
+            console.warn("introMessage: could not read state, keeping the last snapshot:", error.message);
+        }
     }
+    return lastKnownState;
 }
 
 function saveState(record) {

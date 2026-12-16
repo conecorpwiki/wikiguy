@@ -282,6 +282,19 @@ function resetServerOverrides(guildId) {
         delete current[id];
         persist(current);
         saved = current;
+        // A stale archive would revive the settings on the next restart.
+        try {
+            const archiveDir = path.join(DATA_DIR, "archive");
+            if (fs.existsSync(archiveDir)) {
+                for (const name of fs.readdirSync(archiveDir)) {
+                    if (name.startsWith(`${id}-`) && name.endsWith(".json")) {
+                        fs.rmSync(path.join(archiveDir, name), { force: true });
+                    }
+                }
+            }
+        } catch (error) {
+            console.warn("Could not remove archived settings:", error.message);
+        }
         scheduleConfigBackup();
         return true;
     } catch (error) {
