@@ -75,6 +75,19 @@ function readJson(file) {
     return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
+// Always start a write from the latest file so another server's entry is never
+// overwritten with a stale in-memory copy.
+function readSavedFromDisk() {
+    try {
+        if (!fs.existsSync(STATE_PATH)) return {};
+        const parsed = readJson(STATE_PATH);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (error) {
+        console.warn("Could not read data/server-config.json, using memory:", error.message);
+        return { ...saved };
+    }
+}
+
 // Writes to a temp file first and renames it into place, so a crash or a full
 // disk can never leave a half-written data file.
 function persist(data) {
@@ -242,12 +255,12 @@ function isServerConfigured(guildId) {
 
 function setServerOverrides(guildId, patch) {
     if (!guildId) return false;
-    reloadIfChanged();
     const id = String(guildId);
-    const next = { ...saved, [id]: deepMerge(saved[id] || {}, patch) };
     try {
-        persist(next);
-        saved = next;
+        const current = readSavedFromDisk();
+        current[id] = deepMerge(current[id] || {}, patch);
+        persist(current);
+        saved = current;
         scheduleConfigBackup();
         return true;
     } catch (error) {
@@ -258,13 +271,12 @@ function setServerOverrides(guildId, patch) {
 
 function resetServerOverrides(guildId) {
     if (!guildId) return false;
-    reloadIfChanged();
     const id = String(guildId);
-    const next = { ...saved };
-    delete next[id];
     try {
-        persist(next);
-        saved = next;
+        const current = readSavedFromDisk();
+        delete current[id];
+        persist(current);
+        saved = current;
         scheduleConfigBackup();
         return true;
     } catch (error) {
@@ -277,16 +289,16 @@ function resetServerOverrides(guildId) {
 // data/archive/ instead of just being lost, and restored if it is added back.
 function archiveServerConfig(guildId) {
     const id = String(guildId);
-    if (!saved[id]) return false;
+    const current = readSavedFromDisk();
+    if (!current[id]) return false;
     const archiveDir = path.join(DATA_DIR, "archive");
     const archivePath = path.join(archiveDir, `${id}-${Date.now()}.json`);
     try {
         fs.mkdirSync(archiveDir, { recursive: true });
-        fs.writeFileSync(archivePath, `${JSON.stringify(saved[id], null, 2)}\n`);
-        const next = structuredClone(saved);
-        delete next[id];
-        persist(next);
-        saved = next;
+        fs.writeFileSync(archivePath, `${JSON.stringify(current[id], null, 2)}\n`);
+        delete current[id];
+        persist(current);
+        saved = current;
         return true;
     } catch (error) {
         console.error("Could not archive server config:", error.message);
@@ -296,7 +308,8 @@ function archiveServerConfig(guildId) {
 
 function restoreServerConfig(guildId) {
     const id = String(guildId);
-    if (saved[id]) return false;
+    const current = readSavedFromDisk();
+    if (current[id]) return false;
     const archiveDir = path.join(DATA_DIR, "archive");
     try {
         if (!fs.existsSync(archiveDir)) return false;
@@ -307,9 +320,9 @@ function restoreServerConfig(guildId) {
         const latest = files[files.length - 1];
         const parsed = JSON.parse(fs.readFileSync(path.join(archiveDir, latest), "utf8"));
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-        const next = { ...saved, [id]: parsed };
-        persist(next);
-        saved = next;
+        current[id] = parsed;
+        persist(current);
+        saved = current;
         // The settings are active now; a failed cleanup must not report failure.
         try {
             fs.rmSync(path.join(archiveDir, latest), { force: true });
@@ -422,7 +435,7 @@ function getRemovedWikiKeys(guildId) {
 
 function setRemovedWikiKeys(guildId, keys) {
     const id = String(guildId);
-    const next = structuredClone(saved);
+    const next = readSavedFromDisk();
     next[id] = next[id] || {};
     if (keys.length > 0) next[id].removedWikis = keys;
     else delete next[id].removedWikis;
@@ -500,7 +513,7 @@ function setCustomWiki(guildId, key, wiki) {
 function setWikiMap(guildId, map) {
     if (!guildId) return false;
     const id = String(guildId);
-    const next = structuredClone(saved);
+    const next = readSavedFromDisk();
     next[id] = next[id] || {};
     if (Object.keys(map).length > 0) next[id].wikiMap = map;
     else delete next[id].wikiMap;
@@ -518,8 +531,8 @@ function setWikiMap(guildId, map) {
 function removeCustomWiki(guildId, key) {
     if (!guildId) return false;
     const id = String(guildId);
-    if (!saved[id]?.customWikis?.[key]) return false;
-    const next = structuredClone(saved);
+    const next = readSavedFromDisk();
+    if (!next[id]?.customWikis?.[key]) return false;
     delete next[id].customWikis[key];
     if (Array.isArray(next[id].wikis)) next[id].wikis = next[id].wikis.filter(item => item !== key);
     if (next[id].defaultWiki === key) delete next[id].defaultWiki;
@@ -689,6 +702,19 @@ async function applyServerProfile(guild, changedKeys = null) {
     set("bio", "bio", profile.bio, 190);
     set("pfp", "avatar", profile.pfp, 2000);
     set("banner", "banner", profile.banner, 2000);
+
+    // A guild avatar/banner URL contains its server ID: never apply one that
+    // belongs to a different server.
+    const fromOtherGuild = url => {
+        const match = String(url || "").match(/\/guilds\/(\d+)\//);
+        return Boolean(match && match[1] !== String(guild.id));
+    };
+    for (const option of ["avatar", "banner"]) {
+        if (options[option] && fromOtherGuild(options[option])) {
+            console.warn(`Refusing to apply the ${option} from another server to ${guild.id}.`);
+            delete options[option];
+        }
+    }
 
     if (Object.keys(options).length === 0) return;
     await guild.members.editMe({

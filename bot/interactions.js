@@ -24,7 +24,7 @@ const { handleAdminInteraction } = require("./adminPanel.js");
 const { handleUploadInteraction } = require("./uploadfile.js");
 const {
     getServerCommandEnabled,
-    getSpeedrunPresetEnabled,
+    isSpeedrunGameEnabled,
     getEnabledWikiKeys,
     getDefaultWikiKey,
     getServerWiki,
@@ -36,8 +36,7 @@ const {
 const {
     WIKIS,
     NOT_FOUND_DELETE_MS,
-    COSMETIC,
-    SPEEDRUN_PRESETS
+    COSMETIC
 } = require("../config.js");
 const { getBotName, getBotUserAgent } = require("./name.js");
 const { fetch, truncateToParagraphs: truncateContentToParagraphs, assertJsonResponse } = require("../functions/utils.js");
@@ -816,11 +815,9 @@ async function handleInteraction(interaction) {
         try {
             const subCommand = interaction.options.getSubcommand();
 
-            const presetKey = Object.keys(SPEEDRUN_PRESETS)
-                .find(key => SPEEDRUN_PRESETS[key].subcommands.includes(subCommand));
-            if (presetKey && !getSpeedrunPresetEnabled(interaction.guildId, presetKey)) {
+            if (!isSpeedrunGameEnabled(interaction.guildId, subCommand)) {
                 return interaction.reply({
-                    content: `The **${SPEEDRUN_PRESETS[presetKey].label}** speedrun preset is disabled in this server.`,
+                    content: "That speedrun game is disabled in this server.",
                     flags: MessageFlags.Ephemeral
                 }).catch(() => {});
             }

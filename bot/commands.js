@@ -338,16 +338,16 @@ function isSpeedrunSubcommandEnabled(guildId, subcommand) {
 // Keeps only the wiki choices this server enabled; hides the option when the
 // server has a single wiki (that wiki is used automatically). Commands with
 // autocomplete show every wiki name as the user types.
-function applyWikiChoices(options, wikiChoices, useAutocomplete = true) {
+function applyWikiChoices(options, wikiChoices, useAutocomplete = true, keepWhenSingle = false) {
     return (options || [])
-        .filter(option => !(option.name === 'wiki' && wikiChoices.length <= 1))
+        .filter(option => !(option.name === 'wiki' && wikiChoices.length <= 1 && !keepWhenSingle))
         .map(option => {
             const copy = { ...option };
             if (Array.isArray(option.options)) {
-                copy.options = applyWikiChoices(option.options, wikiChoices, useAutocomplete);
+                copy.options = applyWikiChoices(option.options, wikiChoices, useAutocomplete, keepWhenSingle);
             }
             if (option.name === 'wiki') {
-                if (useAutocomplete) {
+                if (useAutocomplete || option.autocomplete || wikiChoices.length > 25) {
                     copy.autocomplete = true;
                     delete copy.choices;
                 } else {
@@ -356,6 +356,15 @@ function applyWikiChoices(options, wikiChoices, useAutocomplete = true) {
             }
             return copy;
         });
+}
+
+// DM replies are already private, so the ephemeral option is dropped there.
+function stripEphemeral(options) {
+    return (options || [])
+        .filter(option => option.name !== 'ephemeral')
+        .map(option => Array.isArray(option.options)
+            ? { ...option, options: stripEphemeral(option.options) }
+            : option);
 }
 
 function scopeCommand(command, dm) {
@@ -420,15 +429,17 @@ function toUrlOptions(options) {
 }
 
 // DM/private-channel copies of the commands. Server-only commands stay out.
+// They are not filtered by the global COMMANDS defaults: there is no server
+// configuration to decide for a DM, and every command stays available.
 function buildDmCommands() {
     const wikiChoices = Object.entries(WIKIS).map(([key, wiki]) => ({ name: wiki.name, value: key }));
     const list = [];
 
     for (const base of commands) {
         if (base.name === 'setup') continue;
-        if (!getServerCommandEnabled(null, base.name)) continue;
         const command = structuredClone(base);
-        command.options = applyWikiChoices(command.options, wikiChoices, base.name !== 'random');
+        // Keep the wiki option even with a single wiki, and drop ephemeral.
+        command.options = stripEphemeral(applyWikiChoices(command.options, wikiChoices, base.name !== 'random', true));
         // DMs take the wiki as a URL instead of a preset key.
         command.options = toUrlOptions(command.options);
         if (command.name === 'speedrun') {

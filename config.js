@@ -2,7 +2,7 @@
 // @deprecated Servers are configured with /setup. This file is
 // kept only for deployment-level defaults and values that cannot be per-server
 // (built-in wiki presets, channel mapping, tracker universes, server locks).
-const BOT_NAME = "Wiki Guy";
+const BOT_NAME = "4wiki";
 
 // Wiki presets. Each entry is one wiki the bot can talk to. Which presets a
 // server uses is configured per server in `editMe` below (and via /setup).

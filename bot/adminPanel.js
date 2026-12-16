@@ -100,12 +100,12 @@ const EXPORT_SECTIONS = {
     customWikis: { label: "Custom wikis", description: "Presets added or removed with /admin", keys: ["customWikis", "removedWikis"] },
     commands: { label: "Commands", description: "Per-command toggles", keys: ["commands"] },
     features: { label: "Features", description: "Background feature toggles", keys: ["features"] },
-    speedrun: { label: "Speedrun", description: "Presets and button emoji", keys: ["speedrunPresets", "speedrunEmoji"] },
+    speedrun: { label: "Speedrun", description: "Games, presets and button emoji", keys: ["speedrunGames", "speedrunPresets", "speedrunEmoji"] },
     profile: { label: "Profile", description: "Nickname, bio, avatar and banner", keys: ["name", "bio", "pfp", "banner"] },
     upload: { label: "Upload", description: "Upload limits and expiry", keys: ["upload"] },
     tracker: { label: "Tracker", description: "Tracker settings and event tracker", keys: ["tracker", "eventTracker", "trackerRoleId"] },
-    watchers: { label: "Watchers", description: "Deletion and talk page channels", keys: ["deletionChannelId", "talkChannelId"] },
-    cosmetic: { label: "Cosmetic", description: "Wiki used for outfit lookups", keys: ["cosmeticWiki"] }
+    watchers: { label: "Watchers", description: "Deletion and talk page channels", keys: ["deletionChannelId", "talkChannelId", "deletionCheckIntervalMs", "talkCheckIntervalMs", "talkWikis"] },
+    cosmetic: { label: "Cosmetic & contribs", description: "Cosmetic wiki and contribs score emoji", keys: ["cosmeticWiki", "contribsEmoji"] }
 };
 
 // Short explanations for the features checkbox group.
@@ -174,6 +174,9 @@ function buildPanel(guild, note = null) {
     const container = new ContainerBuilder();
     container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`## /setup · ${guild.name}`)
+    );
+    container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(`-# Updated <t:${Math.floor(Date.now() / 1000)}:R>`)
     );
 
     // Notes (save results, export codes) go right below the heading.
@@ -423,7 +426,7 @@ function parseKeyValueLayout(text) {
 
 // Layout shown in the Event tracker's Advanced field: saved values first, then
 // the effective ones, so an empty or never-edited field is still prefilled.
-// Unset values use the placeholder 000 / {} and are ignored when submitted.
+// Unset values use the placeholder 000 and are ignored when submitted.
 function formatEventAdvanced(guildId) {
     const saved = getServerConfig(guildId).eventTracker || {};
     const effective = getEventTrackerConfig(guildId);
@@ -432,13 +435,9 @@ function formatEventAdvanced(guildId) {
         if (effective[key] !== undefined && effective[key] !== null) return effective[key];
         return placeholder;
     };
-    const distribution = saved.distribution && Object.keys(saved.distribution).length > 0
-        ? saved.distribution
-        : PLACEHOLDER_DISTRIBUTION;
 
     return [
         `lookaheadDays: ${pick("lookaheadDays", "000")},`,
-        `distribution: ${JSON.stringify(distribution)},`,
         `createDiscordEvents: ${pick("createDiscordEvents", false)},`,
         `fetchRetryAttempts: ${pick("fetchRetryAttempts", "000")},`,
         `requestStaggerMs: ${pick("requestStaggerMs", "000")},`,
@@ -620,14 +619,15 @@ function minutesValue(ms) {
 }
 
 function formatDistributionUniverses(distribution) {
-    const ids = new Set();
+    const entries = new Map();
     for (const universes of Object.values(distribution || {})) {
         for (const entry of (Array.isArray(universes) ? universes : [universes])) {
-            const id = entry && typeof entry === "object" ? entry.universeId : entry;
-            if (id) ids.add(String(id));
+            const universeId = String(entry && typeof entry === "object" ? entry.universeId : entry);
+            if (!universeId || entries.has(universeId)) continue;
+            entries.set(universeId, entry && typeof entry === "object" ? entry : universeId);
         }
     }
-    return [...ids].join(", ");
+    return JSON.stringify([...entries.values()]);
 }
 
 function checkboxGroup({ id, options }) {
@@ -809,8 +809,8 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("Ping again after (hours)").setTextInputComponent(
                 textInput({ id: "pingAfterHours", value: String(Math.round((tracker.updatePingAfterMs || 0) / 3600000)) })
             ),
-            new LabelBuilder().setLabel("Universe IDs (comma separated)").setTextInputComponent(
-                textInput({ id: "universes", value: formatDistributionUniverses(tracker.distribution) })
+            new LabelBuilder().setLabel("Universes (JSON)").setDescription("e.g. [\"123\", {\"universeId\": \"456\", \"ping\": false}]").setTextInputComponent(
+                textInput({ id: "universes", value: formatDistributionUniverses(tracker.distribution), style: TextInputStyle.Paragraph })
             )
         );
     } else if (type === "eventtracker") {
@@ -918,12 +918,6 @@ function buildModal(type, guild) {
                 })
             )
         );
-    } else if (type === "reset") {
-        modal.setTitle("Reset configuration").addLabelComponents(
-            new LabelBuilder().setLabel("Reset all saved settings for this server?").setCheckboxComponent(
-                new CheckboxBuilder().setCustomId("confirmReset")
-            )
-        );
     } else {
         return null;
     }
@@ -947,6 +941,18 @@ function replyError(interaction, content) {
 
 function replySaveError(interaction) {
     return replyError(interaction, "Could not save your settings. Please try again later.");
+}
+
+// Re-registers the server's slash commands and reports a failure instead of
+// only logging it, so the panel never claims commands that Discord has not got.
+async function syncGuildCommandsOrReport(guild) {
+    try {
+        await syncGuildCommands(guild);
+        return null;
+    } catch (error) {
+        console.warn("Failed to re-register commands:", error.message);
+        return `Could not update this server's slash commands: ${error.message}`;
+    }
 }
 
 // --- wiki configuration helpers (shared by the combined modal) ---
@@ -1093,6 +1099,26 @@ function applyRemovedWikis(guildId, rawValue) {
     };
 }
 
+function buildNoticePayload(text) {
+    const container = new ContainerBuilder();
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
+    return { components: [container], flags: MessageFlags.IsComponentsV2 };
+}
+
+function buildResetConfirm() {
+    const container = new ContainerBuilder();
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
+        "## Reset configuration\nThis deletes every saved setting for this server and goes back to `config.js` defaults."
+    ));
+    container.addActionRowComponents(
+        new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`${RESET_ID}:confirm`).setLabel("Confirm reset").setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId(`${RESET_ID}:cancel`).setLabel("Cancel").setStyle(ButtonStyle.Secondary)
+        )
+    );
+    return container;
+}
+
 async function handleAdminModal(interaction) {
     if (!hasAdminAccess(interaction)) {
         return replyError(interaction, "You are not allowed to configure this bot.");
@@ -1197,27 +1223,54 @@ async function handleAdminModal(interaction) {
         const selectedChannels = interaction.fields.getSelectedChannels("channels", false);
         const selectedRoles = interaction.fields.getSelectedRoles("role", false);
         const roleId = selectedRoles?.first?.()?.id || null;
-        const universes = [...new Set(String(interaction.fields.getTextInputValue("universes") || "")
-            .split(/[,\s]+/)
-            .map(value => value.trim())
-            .filter(Boolean))];
+        // Universes are JSON entries: "123", 456 or { "universeId": "789", "ping": false }.
+        const rawUniverses = interaction.fields.getTextInputValue("universes").trim();
+        let universeInput = [];
+        if (rawUniverses) {
+            try {
+                const parsed = JSON.parse(normalizeLooseJson(rawUniverses));
+                universeInput = Array.isArray(parsed) ? parsed : [parsed];
+            } catch {
+                // Plain comma separated IDs still work.
+                universeInput = rawUniverses.split(/[,\s]+/).filter(Boolean);
+            }
+        }
+
+        const entries = [];
+        for (const entry of universeInput) {
+            if (entry && typeof entry === "object") {
+                const universeId = String(entry.universeId || entry.id || "").trim();
+                if (!/^\d+$/.test(universeId)) {
+                    errorMessage = `Invalid universe entry \`${JSON.stringify(entry).slice(0, 60)}\`.`;
+                    break;
+                }
+                entries.push({
+                    universeId,
+                    ...(entry.ping === false ? { ping: false } : {}),
+                    ...(Number(entry.frequency) > 0 ? { frequency: Number(entry.frequency) } : {})
+                });
+            } else {
+                const universeId = String(entry).trim();
+                if (!/^\d+$/.test(universeId)) {
+                    errorMessage = `Invalid universe ID \`${universeId.slice(0, 40)}\`.`;
+                    break;
+                }
+                entries.push(universeId);
+            }
+        }
 
         const knownDistribution = getTrackerConfig(guildId).distribution || {};
         const selectedIds = [...(selectedChannels?.keys?.() || [])];
 
-        // Rebuild each selected channel's entries, keeping the existing object
-        // (ping/frequency) for universe IDs that are still tracked.
+        // Only rewrite routes when the universe field was edited; otherwise keep
+        // each channel's own list (the prefill is a union of them).
+        const universesChanged = rawUniverses !== formatDistributionUniverses(knownDistribution);
         const distribution = {};
         for (const channelId of selectedIds) {
-            const existing = Array.isArray(knownDistribution[channelId])
-                ? knownDistribution[channelId]
-                : knownDistribution[channelId] !== undefined ? [knownDistribution[channelId]] : [];
-            distribution[channelId] = universes.map(universeId => {
-                const match = existing.find(entry =>
-                    String(entry && typeof entry === "object" ? entry.universeId : entry) === universeId
-                );
-                return match ?? universeId;
-            });
+            const isExisting = knownDistribution[channelId] !== undefined;
+            distribution[channelId] = (!universesChanged && isExisting)
+                ? structuredClone(knownDistribution[channelId])
+                : entries.map(entry => structuredClone(entry));
         }
 
         const signature = map => JSON.stringify(Object.fromEntries(Object.keys(map).sort().map(id => [id, map[id]])));
@@ -1227,11 +1280,9 @@ async function handleAdminModal(interaction) {
 
         if (!(frequency > 0) || !(pingAfterHours >= 0)) {
             errorMessage = "Frequency must be positive; ping-after may be 0.";
-        } else if (universes.some(id => !/^\d+$/.test(id))) {
-            errorMessage = "Universe IDs must be numeric Roblox universe IDs, separated by commas.";
-        } else if (selectedIds.length > 0 && universes.length === 0) {
-            errorMessage = "Enter at least one universe ID for the selected channels.";
-        } else {
+        } else if (!errorMessage && selectedIds.length > 0 && entries.length === 0) {
+            errorMessage = "Enter at least one universe for the selected channels.";
+        } else if (!errorMessage) {
             const trackerPatch = {
                 frequency,
                 updatePingAfterMs: pingAfterHours * 3600000
@@ -1546,19 +1597,6 @@ async function handleAdminModal(interaction) {
         } catch (error) {
             errorMessage = error.message;
         }
-    } else if (type === "reset") {
-        if (!interaction.fields.getCheckbox("confirmReset")) {
-            return refreshPanel(interaction, "Reset cancelled.");
-        }
-        if (!resetServerOverrides(guildId)) {
-            errorMessage = "Could not save your settings. Please try again later.";
-        } else {
-            // Commands are rebuilt from the reset configuration, and the
-            // default profile is applied (empty fields are cleared).
-            registrationChanged = true;
-            changed.push("name", "bio", "pfp", "banner");
-            successNote = "Reset to config.js defaults.";
-        }
     } else {
         return;
     }
@@ -1572,9 +1610,8 @@ async function handleAdminModal(interaction) {
     }
 
     if (registrationChanged || !wasConfigured) {
-        await syncGuildCommands(interaction.guild).catch(error =>
-            console.warn("Failed to re-register commands:", error.message)
-        );
+        const syncWarning = await syncGuildCommandsOrReport(interaction.guild);
+        if (syncWarning) successNote = [successNote, syncWarning].filter(Boolean).join(" ");
     }
 
     let note = successNote;
@@ -1642,13 +1679,30 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId === RESET_ID) {
         if (!hasAdminAccess(interaction)) return true;
-        const modal = buildModal("reset", interaction.guild);
-        if (modal) {
-            await interaction.showModal(modal).catch(error =>
-                console.warn("Failed to show the reset modal:", error.message)
-            );
+        // Keep the panel, then ask for confirmation in an ephemeral follow-up.
+        await interaction.deferUpdate().catch(() => {});
+        return interaction.followUp({
+            components: [buildResetConfirm()],
+            flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+        }).then(() => true).catch(() => true);
+    }
+
+    if (interaction.isButton?.() && interaction.customId === `${RESET_ID}:cancel`) {
+        if (!hasAdminAccess(interaction)) return true;
+        return interaction.update(buildNoticePayload("Reset cancelled.")).then(() => true).catch(() => true);
+    }
+
+    if (interaction.isButton?.() && interaction.customId === `${RESET_ID}:confirm`) {
+        if (!hasAdminAccess(interaction)) return true;
+        if (!resetServerOverrides(interaction.guildId)) {
+            return interaction.reply({ content: "Could not save your settings. Please try again later.", flags: MessageFlags.Ephemeral }).then(() => true).catch(() => true);
         }
-        return true;
+        await syncGuildCommandsOrReport(interaction.guild);
+        await applyServerProfile(interaction.guild, ["name", "bio", "pfp", "banner"]).catch(error =>
+            console.warn("Failed to apply server profile:", error.message)
+        );
+        // Replace the confirmation with the panel built from the reset values.
+        return interaction.update(buildPanelPayload(interaction.guild)).then(() => true).catch(() => true);
     }
 
     return false;

@@ -1440,14 +1440,21 @@ function getCredentials(wikiKey) {
     // Custom wikis must have their own credential pair; the global one is only
     // for the deployment's built-in wikis.
     const isCustom = Boolean(getCustomWikis(UPLOAD?.guildId)?.[wikiKey]);
-    const pick = (name, globalName, allowGlobal) => process.env[`${name}_${suffix}`]
-        || (guildSuffix ? process.env[`${name}_${guildSuffix}`] : undefined)
-        || (allowGlobal ? process.env[globalName] : undefined)
-        || "";
-    return {
-        username: pick("WIKI_BOT_USERNAME", "WIKI_BOT_USERNAME", !isCustom),
-        password: pick("WIKI_BOT_PASSWORD", "WIKI_BOT_PASSWORD", !isCustom)
-    };
+
+    // Username and password always come from the same tier. An incomplete tier
+    // is skipped and the next one is tried.
+    const tiers = [
+        [`WIKI_BOT_USERNAME_${suffix}`, `WIKI_BOT_PASSWORD_${suffix}`]
+    ];
+    if (guildSuffix) tiers.push([`WIKI_BOT_USERNAME_${guildSuffix}`, `WIKI_BOT_PASSWORD_${guildSuffix}`]);
+    if (!isCustom) tiers.push(["WIKI_BOT_USERNAME", "WIKI_BOT_PASSWORD"]);
+
+    for (const [userVar, passVar] of tiers) {
+        const username = process.env[userVar];
+        const password = process.env[passVar];
+        if (username && password) return { username, password };
+    }
+    return { username: "", password: "" };
 }
 
 function hasAnyUploadCredentials() {
