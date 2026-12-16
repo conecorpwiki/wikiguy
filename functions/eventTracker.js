@@ -98,8 +98,10 @@ async function fetchJson(url) {
 
 async function getGuildsCached(client) {
     if (Date.now() - guildsCache.at < 60_000 && guildsCache.value.length) return guildsCache.value;
-    const guilds = await client.guilds.fetch();
-    guildsCache.value = [...guilds.values()];
+    // client.guilds.fetch() returns partial OAuth2Guilds (no members manager),
+    // so use the full Guild objects cached at READY.
+    const guilds = [...client.guilds.cache.values()];
+    guildsCache.value = guilds;
     guildsCache.at = Date.now();
     return guildsCache.value;
 }
@@ -154,7 +156,7 @@ function getRoleId(guildId) {
 }
 
 async function canManageServerEvents(guild) {
-    if (!guild) return false;
+    if (!guild?.members) return false;
     let member = guild.members.me;
     if (!member) {
         try {
