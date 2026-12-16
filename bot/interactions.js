@@ -50,6 +50,7 @@ const {
     ButtonBuilder,
     ButtonStyle,
     ActionRowBuilder,
+    AttachmentBuilder,
     MessageFlags
 } = require("discord.js");
 
@@ -288,6 +289,42 @@ async function getAutocompleteChoices(wikiConfig, listType, prefix) {
     }
 
     return finalChoices;
+}
+
+const sharp = (() => {
+    try {
+        return require("sharp");
+    } catch {
+        return null;
+    }
+})();
+
+// Rasterizes an SVG page image with sharp and attaches it, so the embed does
+// not depend on the wiki's thumbnail rendering. Falls back to the wiki's PNG.
+function isSvgUrl(value) {
+    return /\.svg($|[?/])/i.test(String(value || ""));
+}
+
+async function resolvePageImage(imageUrl, imageSvgUrl) {
+    // Only rasterize when there really is an SVG to convert.
+    if (!imageSvgUrl || !isSvgUrl(imageSvgUrl) || !sharp) return { url: imageUrl, files: [] };
+    try {
+        const res = await fetch(imageSvgUrl, {
+            headers: { "User-Agent": getBotUserAgent() },
+            signal: AbortSignal.timeout(8000)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = Buffer.from(await res.arrayBuffer());
+        if (!/svg/i.test(res.headers.get("content-type") || "") && !/<svg[\s>]/i.test(body.subarray(0, 512).toString("utf8"))) {
+            throw new Error("response is not an SVG");
+        }
+        const buffer = await sharp(body, { density: 192 }).png().toBuffer();
+        const name = `page-image-${Date.now()}.png`;
+        return { url: `attachment://${name}`, files: [new AttachmentBuilder(buffer, { name })] };
+    } catch (error) {
+        console.warn("Could not rasterize the page image, using the wiki thumbnail:", error.message);
+        return { url: imageUrl, files: [] };
+    }
 }
 
 function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, buttonEmoji = null) {
@@ -673,6 +710,7 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
         let displayTitle = null;
         let gallery = null;
         let imageUrl = null;
+        let imageSvgUrl = null;
         let canonical = null;
 
         if (sectionName) {
@@ -690,6 +728,7 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
 
                 const pageData = await getPageData(canonical, wikiConfig);
                 imageUrl = pageData?.imageUrl;
+                imageSvgUrl = pageData?.imageSvgUrl;
             }
         } else {
             const pageData = await getPageData(rawPageName, wikiConfig);
@@ -697,6 +736,7 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
                 canonical = pageData.canonical;
                 content = linkIntroductionPageName(pageData.extract, pageData.canonical, wikiConfig);
                 imageUrl = pageData.imageUrl;
+                imageSvgUrl = pageData.imageSvgUrl;
                 displayTitle = canonical;
             }
         }
@@ -706,11 +746,13 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
                 content = "No content available.";
             }
 
-            const container = buildPageEmbed(displayTitle, truncateContentToParagraphs(content), imageUrl, wikiConfig, gallery, buttonEmoji);
+            const image = await resolvePageImage(imageUrl, imageSvgUrl);
+            const container = buildPageEmbed(displayTitle, truncateContentToParagraphs(content), image.url, wikiConfig, gallery, buttonEmoji);
 
             return await smartReply({
                 content: "",
                 components: [container],
+                ...(image.files.length > 0 ? { files: image.files } : {}),
                 flags: MessageFlags.IsComponentsV2,
                 allowedMentions: { repliedUser: false },
             });

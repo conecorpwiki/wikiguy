@@ -357,9 +357,14 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
         const canonical = page.title;
         if (isBadTitle(canonical)) return null;
         const extract = page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null;
-        const imageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
+        const fullImageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
+        // SVGs can't be shown in a Discord embed: keep the wiki's PNG thumbnail
+        // as the fallback, and hand the original SVG to callers that can
+        // rasterize it themselves.
+        const imageUrl = getGalleryImageUrl(fullImageUrl);
+        const imageSvgUrl = imageUrl !== fullImageUrl ? fullImageUrl : null;
 
-        const data = { extract, imageUrl };
+        const data = { extract, imageUrl, imageSvgUrl };
 
         // 5. Update Cache
         setCachedValue(CANONICAL_CACHE, cacheKey, canonical);
