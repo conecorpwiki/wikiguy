@@ -30,6 +30,7 @@ const SHORT_KEYS = {
     eventTracker: "e",
     cosmeticWiki: "ck",
     speedrunEmoji: "se",
+    speedrunGames: "sg",
     removedWikis: "rw",
     deletionCheckIntervalMs: "di",
     talkCheckIntervalMs: "ti",
@@ -195,6 +196,9 @@ function sanitizeConfig(raw) {
     } else {
         const presets = sanitizeBooleanMap(raw.speedrunPresets);
         if (presets && Object.keys(presets).length > 0) out.speedrunPresets = presets;
+    }
+    if (Array.isArray(raw.speedrunGames)) {
+        out.speedrunGames = [...new Set(raw.speedrunGames.filter(name => typeof name === "string" && SETTING_PATTERN.test(name)))].slice(0, 20);
     }
 
     for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId", "speedrunEmoji"]) {

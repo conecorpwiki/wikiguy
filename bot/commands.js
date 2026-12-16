@@ -4,6 +4,7 @@ const {
     getServerWikis,
     getServerCommandEnabled,
     getSpeedrunPresetEnabled,
+    isSpeedrunGameEnabled,
     getServerFeature,
     isServerConfigured
 } = require("../functions/serverConfig.js");
@@ -332,9 +333,7 @@ function getWikiChoicesFor(guildId) {
 }
 
 function isSpeedrunSubcommandEnabled(guildId, subcommand) {
-    const presetKey = Object.keys(SPEEDRUN_PRESETS)
-        .find(key => SPEEDRUN_PRESETS[key].subcommands.includes(subcommand));
-    return !presetKey || getSpeedrunPresetEnabled(guildId, presetKey);
+    return isSpeedrunGameEnabled(guildId, subcommand);
 }
 
 // Keeps only the wiki choices this server enabled; hides the option when the

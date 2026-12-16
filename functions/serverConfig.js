@@ -6,6 +6,7 @@ const {
     FEATURES,
     WIKIS,
     WIKI_MAP,
+    SPEEDRUN_PRESETS,
     ADMIN_USER_IDS,
     UPLOAD,
     COSMETIC,
@@ -374,6 +375,19 @@ function getSpeedrunPresetEnabled(guildId, presetName) {
     return typeof flag === "boolean" ? flag : true;
 }
 
+// Individual games (sb64, sr, abj, utg, ufg). An explicit speedrunGames list
+// wins over the preset groups.
+function isSpeedrunGameEnabled(guildId, subcommand) {
+    const presetKey = Object.keys(SPEEDRUN_PRESETS)
+        .find(key => SPEEDRUN_PRESETS[key].subcommands.includes(subcommand));
+    const lockedGuild = presetKey ? GUILD_LOCKED_SPEEDRUN_PRESETS[presetKey] : null;
+    if (lockedGuild && guildId && String(guildId) !== String(lockedGuild)) return false;
+
+    const config = getServerConfig(guildId);
+    if (Array.isArray(config.speedrunGames)) return config.speedrunGames.includes(subcommand);
+    return presetKey ? getSpeedrunPresetEnabled(guildId, presetKey) : true;
+}
+
 function getEnabledWikiKeys(guildId) {
     const config = getServerConfig(guildId);
     const catalogue = getServerWikis(guildId);
@@ -700,6 +714,7 @@ module.exports = {
     isSpeedrunPresetAvailableInServer,
     getServerFeature,
     getSpeedrunPresetEnabled,
+    isSpeedrunGameEnabled,
     getEnabledWikiKeys,
     getServerWikis,
     getServerWiki,

@@ -19,13 +19,13 @@ const {
     TextInputBuilder,
     TextInputStyle
 } = require("discord.js");
-const { WIKIS, COMMANDS, FEATURES, SPEEDRUN_PRESETS } = require("../config.js");
+const { WIKIS, COMMANDS, FEATURES } = require("../config.js");
 const {
     setServerOverrides,
     resetServerOverrides,
     getServerCommandEnabled,
     getServerFeature,
-    getSpeedrunPresetEnabled,
+    isSpeedrunGameEnabled,
     getEnabledWikiKeys,
     getDefaultWikiKey,
     getServerProfile,
@@ -117,20 +117,16 @@ function getAvailableCommands(guildId) {
     return TOGGLEABLE_COMMANDS.filter(name => isCommandAvailableInServer(guildId, name));
 }
 
-// The commands modal also hides /speedrun while it is disabled, since nothing
-// about speedrun applies then (Reset to config.js brings it back).
+// The commands modal lists every available command. /speedrun is included even
+// while disabled (unchecked), so it can be enabled again; only its separate
+// preset controls are hidden while it is off.
 function getModalCommands(guildId) {
     return getAvailableCommands(guildId)
-        .filter(name => name !== "speedrun" || getServerCommandEnabled(guildId, "speedrun"))
         .filter(name => name !== "upload" || getServerFeature(guildId, "uploads"));
 }
 
 function getAvailableFeatures(guildId) {
     return Object.keys(FEATURES).filter(name => isFeatureAvailableInServer(guildId, name));
-}
-
-function getAvailableSpeedrunPresets(guildId) {
-    return Object.keys(SPEEDRUN_PRESETS).filter(name => isSpeedrunPresetAvailableInServer(guildId, name));
 }
 
 function hasAdminAccess(interaction) {
@@ -164,7 +160,6 @@ function buildPanel(guild, note = null) {
         .filter(name => getServerFeature(guild.id, name))
         .map(name => `- ${name}`)
         .join("\n");
-    const speedrunEnabled = getServerCommandEnabled(guild.id, "speedrun");
 
     const container = new ContainerBuilder();
     container.addTextDisplayComponents(
@@ -223,12 +218,11 @@ function buildPanel(guild, note = null) {
         { id: "features", label: "Customise features", emoji: "🧩", style: ButtonStyle.Secondary }
     ));
 
-    // Speedrun presets + reset.
-    const utilityRow = [];
-    if (speedrunEnabled) {
-        utilityRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}speedrun`).setLabel("Speedrun presets").setEmoji("⏱️").setStyle(ButtonStyle.Secondary));
-    }
-    utilityRow.push(new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger));
+    // Speedrun configuration + reset.
+    const utilityRow = [
+        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}speedrun`).setLabel("Speedrun configuration").setEmoji("⏱️").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger)
+    ];
     container.addActionRowComponents(new ActionRowBuilder().addComponents(utilityRow));
 
     // Shortcuts to configure whatever is enabled in this server.
@@ -541,6 +535,15 @@ function getExportableSections(guildId) {
         .filter(([, section]) => section.keys.some(key => saved[key] !== undefined));
 }
 
+// Individual games for the Speedrun configuration modal.
+const SPEEDRUN_GAMES = [
+    { value: "sb64", label: "sb64", description: "SUPER BLOX 64 leaderboards", available: () => true },
+    { value: "sr", label: "sr", description: "Superstar Racers leaderboards", available: () => true },
+    { value: "abj", label: "abj", description: "A Block's Journey leaderboards", available: () => true },
+    { value: "utg", label: "utg", description: "untitled tag game leaderboards", available: guildId => isSpeedrunPresetAvailableInServer(guildId, "untitled-tag-game") },
+    { value: "ufg", label: "ufg", description: "untitled farming game leaderboards", available: guildId => isSpeedrunPresetAvailableInServer(guildId, "untitled-tag-game") }
+];
+
 function formatWikiKeyList(guildId) {
     const catalogue = getServerWikis(guildId);
     const custom = getCustomWikis(guildId);
@@ -642,15 +645,18 @@ function buildModal(type, guild) {
             )
         );
     } else if (type === "speedrun") {
-        modal.setTitle("Speedrun presets").addLabelComponents(
-            new LabelBuilder().setLabel("Presets shown in /speedrun").setCheckboxGroupComponent(
+        modal.setTitle("Speedrun configuration").addLabelComponents(
+            new LabelBuilder().setLabel("Games shown in /speedrun").setCheckboxGroupComponent(
                 checkboxGroup({
-                    id: "speedrun",
-                    options: getAvailableSpeedrunPresets(guild.id).map(name => ({
-                        label: SPEEDRUN_PRESETS[name].label,
-                        value: name,
-                        default: getSpeedrunPresetEnabled(guild.id, name)
-                    }))
+                    id: "speedrunGames",
+                    options: SPEEDRUN_GAMES
+                        .filter(game => game.available(guild.id))
+                        .map(game => ({
+                            label: game.label,
+                            value: game.value,
+                            description: game.description,
+                            default: isSpeedrunGameEnabled(guild.id, game.value)
+                        }))
                 })
             ),
             new LabelBuilder().setLabel("Button emoji ID (empty = default)").setTextInputComponent(
@@ -812,17 +818,16 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("Wiki map").setDescription("One per line: ID: wiki-key, (quotes and commas optional)").setTextInputComponent(
                 textInput({ id: "wikiMap", value: formatWikiMap(getServerWikiMap(guild.id)) || formatWikiMap(PLACEHOLDER_WIKI_MAP), style: TextInputStyle.Paragraph })
             ),
-            new LabelBuilder().setLabel("Add wikis (JSON)").setDescription("name, baseUrl, apiEndpoint, articlePath required; prefix/emoji optional").setTextInputComponent(
+            new LabelBuilder().setLabel("Add wikis (JSON)").setDescription("name, baseUrl, apiEndpoint, articlePath required; prefix/emoji/default optional").setTextInputComponent(
                 textInput({ id: "wikiJson", value: ADD_WIKI_PREFILL, style: TextInputStyle.Paragraph })
-            ),
-            new LabelBuilder().setLabel("Set first added wiki as default").setCheckboxComponent(
-                new CheckboxBuilder().setCustomId("setDefault")
             ),
             new LabelBuilder().setLabel("Remove wiki keys (comma separated)").setTextInputComponent(
                 textInput({ id: "wikiKey" })
             )
         );
-        modal.setTitle("Wiki configuration").addLabelComponents(labels);
+        modal.setTitle("Wiki configuration")
+            .addComponents(new TextDisplayBuilder().setContent(`Wiki keys:\n${formatWikiKeyList(guild.id)}`.slice(0, 4000)))
+            .addLabelComponents(labels);
     } else if (type === "export") {
         modal.setTitle("Export configuration").addLabelComponents(
             new LabelBuilder().setLabel("What to include").setCheckboxGroupComponent(
@@ -1055,15 +1060,18 @@ async function handleAdminModal(interaction) {
         // /upload is only registered while the uploads feature is on.
         registrationChanged = true;
     } else if (type === "speedrun") {
-        const selected = interaction.fields.getCheckboxGroup("speedrun");
-        const speedrunPresets = getAvailableSpeedrunPresets(guildId).filter(name => selected.includes(name));
+        const selected = interaction.fields.getCheckboxGroup("speedrunGames");
+        const available = SPEEDRUN_GAMES.filter(game => game.available(guildId)).map(game => game.value);
         const emojiId = interaction.fields.getTextInputValue("speedrunEmoji").trim();
         if (emojiId && !/^\d{17,20}$/.test(emojiId)) {
             errorMessage = "The emoji ID must be a numeric Discord emoji ID.";
         } else if (emojiId && interaction.client?.emojis?.cache?.size && !interaction.client.emojis.cache.has(emojiId)) {
             errorMessage = "The bot cannot see an emoji with that ID. Make sure it is from a server the bot is in.";
         } else {
-            saveOk = setServerOverrides(guildId, { speedrunPresets, speedrunEmoji: emojiId || null });
+            saveOk = setServerOverrides(guildId, {
+                speedrunGames: available.filter(value => selected.includes(value)),
+                speedrunEmoji: emojiId || null
+            });
             registrationChanged = true;
         }
     } else if (type === "watchers") {
@@ -1371,7 +1379,7 @@ async function handleAdminModal(interaction) {
         // Add and remove first, so the map/default can target the final list.
         const addValue = interaction.fields.getTextInputValue("wikiJson").trim();
         if (addValue && addValue !== ADD_WIKI_PREFILL) {
-            const result = applyNewWikis(guildId, addValue, interaction.fields.getCheckbox("setDefault"));
+            const result = applyNewWikis(guildId, addValue, false);
             if (result.error) errors.push(result.error);
             if (result.note) notes.push(result.note);
             if (result.changed) registrationChanged = true;
