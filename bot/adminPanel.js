@@ -88,7 +88,7 @@ const isHttpUrl = value => typeof value === "string" && /^https?:\/\/\S+$/i.test
 
 // Shown in the wiki map editor when there is nothing to edit yet. It is
 // ignored when submitted unchanged.
-const PLACEHOLDER_WIKI_MAP = { "000000000000000000": "wiki-key" };
+const PLACEHOLDER_WIKI_MAP = { "000000000000000000": "Wiki Name" };
 // Shown inside the event tracker's Advanced layout so the distribution shape is clear.
 const PLACEHOLDER_DISTRIBUTION = { channelId: ["universeId"] };
 
@@ -458,9 +458,14 @@ function formatEventAdvanced(guildId) {
     ].join("\n");
 }
 
-function formatWikiMap(map) {
+function formatWikiMap(map, guildId = null) {
+    const catalogue = guildId ? getServerWikis(guildId) : null;
     return Object.entries(map || {})
-        .map(([id, wiki]) => `${id}: ${wiki}`)
+        .map(([id, value]) => {
+            const label = catalogue ? (catalogue[value]?.name || value) : value;
+            // Quote labels with separators so the line stays parseable.
+            return `${id}: ${/[,"\n]/.test(label) ? `"${label}"` : label}`;
+        })
         .join(",\n");
 }
 
@@ -622,7 +627,7 @@ function parseWikiMap(value) {    const map = {};
     for (const rawLine of String(value || "").split(/\r?\n/)) {
         const line = rawLine.trim();
         if (!line || line === "{" || line === "}") continue;
-        const match = line.match(/^"?(\d{17,20})"?\s*:\s*"?([A-Za-z0-9_.-]+)"?\s*,?$/);
+        const match = line.match(/^"?(\d{17,20})"?\s*:\s*"?([^"]+?)"?\s*,?$/);
         if (!match) {
             return { error: `Line \`${line.slice(0, 60)}\` must look like \`123456789012345678: wiki-key,\`.` };
         }
@@ -650,7 +655,7 @@ function formatWikiKeyList(guildId) {
     const catalogue = getServerWikis(guildId);
     const custom = getCustomWikis(guildId);
     const lines = Object.entries(catalogue).map(([key, wiki]) =>
-        `* \`${wiki.prefix || key}\` — ${wiki.name}${custom[key] ? " (custom)" : ""}`
+        `* \`${wiki.name || key}\`${custom[key] ? " (custom)" : ""}`
     );
     return lines.join("\n") || "*none*";
 }
@@ -922,19 +927,17 @@ function buildModal(type, guild) {
             );
         }
         labels.push(
-            new LabelBuilder().setLabel("Wiki map").setDescription("One per line: ID: wiki-key, (quotes and commas optional)").setTextInputComponent(
-                textInput({ id: "wikiMap", value: formatWikiMap(getServerWikiMap(guild.id)) || formatWikiMap(PLACEHOLDER_WIKI_MAP), style: TextInputStyle.Paragraph })
+            new LabelBuilder().setLabel("Wiki map").setDescription("One per line: ID: wiki-name, (quotes and commas optional)").setTextInputComponent(
+                textInput({ id: "wikiMap", value: formatWikiMap(getServerWikiMap(guild.id), guild.id) || formatWikiMap(PLACEHOLDER_WIKI_MAP), style: TextInputStyle.Paragraph })
             ),
-            new LabelBuilder().setLabel("Add wikis (JSON)").setDescription("name, baseUrl, apiEndpoint, articlePath required; prefix/emoji/default optional").setTextInputComponent(
-                textInput({ id: "wikiJson", value: ADD_WIKI_PREFILL, style: TextInputStyle.Paragraph })
+            new LabelBuilder().setLabel("Wikis (JSON)").setDescription("The full wiki configuration; names match case-insensitively").setTextInputComponent(
+                textInput({ id: "wikiJson", value: formatWikiCatalogue(guild.id), style: TextInputStyle.Paragraph })
             ),
             new LabelBuilder().setLabel("Remove wiki keys (comma separated)").setTextInputComponent(
                 textInput({ id: "wikiKey" })
             )
         );
-        modal.setTitle("Wiki configuration")
-            .addComponents(new TextDisplayBuilder().setContent(`Wiki keys:\n${formatWikiKeyList(guild.id)}`.slice(0, 4000)))
-            .addLabelComponents(labels);
+        modal.setTitle("Wiki configuration").addLabelComponents(labels);
     } else if (type === "export") {
         modal.setTitle("Export configuration").addLabelComponents(
             new LabelBuilder().setLabel("What to include").setCheckboxGroupComponent(
@@ -1019,12 +1022,38 @@ function applyWikiMapValue(guildId, value, catalogue = getServerWikis(guildId)) 
         else resolved[channelId] = key;
     }
     if (unknown.length > 0) {
-        return { error: `Unknown wiki prefix(es): ${[...new Set(unknown)].map(key => `\`${key}\``).join(", ")}. Add them with Add wiki first.` };
+        return { error: `Unknown wiki name(s): ${[...new Set(unknown)].map(key => `\`${key}\``).join(", ")}. Add them with Add wiki first.` };
     }
 
     return setWikiMap(guildId, resolved)
         ? { note: Object.keys(resolved).length > 0 ? "Wiki map saved." : "Wiki map cleared." }
         : { error: "Could not save your settings. Please try again later." };
+}
+
+// Full wiki catalogue as loose JSON, keyed by wiki name, for manual editing.
+function formatWikiCatalogue(guildId) {
+    const catalogue = getServerWikis(guildId);
+    const entries = Object.entries(catalogue);
+    if (entries.length === 0) return ADD_WIKI_PREFILL;
+
+    const out = {};
+    const usedNames = new Set();
+    for (const [key, wiki] of entries) {
+        let label = wiki.name || key;
+        // Duplicate names fall back to the internal key, which also resolves.
+        if (usedNames.has(label.toLowerCase())) label = key;
+        usedNames.add(label.toLowerCase());
+
+        out[label] = {
+            baseUrl: wiki.baseUrl,
+            apiEndpoint: wiki.apiEndpoint,
+            articlePath: wiki.articlePath,
+            prefix: wiki.prefix || key,
+            ...(wiki.game && wiki.game !== "Custom" ? { game: wiki.game } : {}),
+            ...(wiki.emoji ? { emoji: wiki.emoji } : {})
+        };
+    }
+    return formatLooseJson(out);
 }
 
 function applyNewWikis(guildId, raw, setDefault) {
@@ -1037,7 +1066,7 @@ function applyNewWikis(guildId, raw, setDefault) {
 
     const parsed = parsedResult.value;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        return { error: "The JSON must be an object of wikiKey: { ... }." };
+        return { error: "The JSON must be an object of wikiName: { ... }." };
     }
     // Drop the example entry when it was submitted unchanged.
     if (JSON.stringify(parsed["example-wiki"]) === JSON.stringify(ADD_WIKI_TEMPLATE["example-wiki"])) {
@@ -1046,70 +1075,123 @@ function applyNewWikis(guildId, raw, setDefault) {
     const entries = Object.entries(parsed);
     if (entries.length === 0) return {};
 
-    let requestedDefault = entries.find(([, wiki]) => wiki && wiki.default === true)?.[0] || null;
     const catalogue = getServerWikis(guildId);
-    const usedPrefixes = new Set(Object.values(catalogue).map(wiki => String(wiki.prefix || "").toLowerCase()));
+    const usedPrefixes = new Map();
+    for (const [key, wiki] of Object.entries(catalogue)) {
+        usedPrefixes.set(String(wiki.prefix || "").toLowerCase(), key);
+    }
 
-    for (const [key, wiki] of entries) {
-        if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(key)) {
-            return { error: `Invalid wiki key \`${key}\`: use lowercase letters, numbers or dashes.` };
-        }
-        if (WIKIS[key]) {
-            return { error: `\`${key}\` is a built-in preset and cannot be changed from /admin.` };
-        }
+    let requestedDefault = null;
+    const prepared = []; // { targetKey, data }
+
+    for (const [rawKey, wiki] of entries) {
         if (!wiki || typeof wiki !== "object" || Array.isArray(wiki)) {
-            return { error: `\`${key}\` must be an object.` };
+            return { error: `\`${rawKey}\` must be an object.` };
         }
-        if (typeof wiki.name !== "string" || !wiki.name.trim()) {
-            return { error: `\`${key}\` needs a name.` };
+        // The key is the wiki name; a `name` field is optional and wins.
+        const name = typeof wiki.name === "string" && wiki.name.trim() ? wiki.name.trim() : rawKey.trim();
+        if (!name) return { error: `\`${rawKey}\` needs a name.` };
+
+        // An existing wiki with the same name is updated, not duplicated.
+        const sameName = Object.keys(catalogue)
+            .filter(item => String(catalogue[item].name || "").toLowerCase() === name.toLowerCase());
+        let targetKey = null;
+        if (sameName.length > 1) {
+            const exact = sameName.filter(item => catalogue[item].name === name);
+            if (exact.length !== 1) {
+                return { error: `More than one wiki is named like \`${name}\`; use the exact capitalisation.` };
+            }
+            targetKey = exact[0];
+        } else if (sameName.length === 1) {
+            targetKey = sameName[0];
+        } else if (catalogue[rawKey]) {
+            targetKey = rawKey;
         }
+
+        if (!targetKey) {
+            // A new wiki: its key must be a valid short ID.
+            if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(rawKey)) {
+                return { error: `New wikis need a lowercase key like \`my-wiki\` (got \`${rawKey}\`).` };
+            }
+            targetKey = rawKey;
+        }
+
+        // Two wikis cannot share a name.
+        const nameConflict = Object.keys(catalogue)
+            .find(item => item !== targetKey && String(catalogue[item].name || "").toLowerCase() === name.toLowerCase());
+        if (nameConflict) {
+            return { error: `A wiki named \`${catalogue[nameConflict].name || name}\` already exists.` };
+        }
+
         const baseUrl = String(wiki.baseUrl || "").trim().replace(/\/+$/, "");
         const apiEndpoint = String(wiki.apiEndpoint || "").trim();
         let articlePath = String(wiki.articlePath || "").trim();
         if (articlePath && !articlePath.endsWith("/")) articlePath += "/";
         if (![baseUrl, apiEndpoint, articlePath].every(isHttpUrl)) {
-            return { error: `\`${key}\`: baseUrl, apiEndpoint and articlePath must be http(s) URLs.` };
+            return { error: `\`${name}\`: baseUrl, apiEndpoint and articlePath must be http(s) URLs.` };
         }
-        const prefix = typeof wiki.prefix === "string" && wiki.prefix.trim() ? wiki.prefix.trim() : key;
-        if (usedPrefixes.has(prefix.toLowerCase())) {
+
+        const existing = catalogue[targetKey];
+        const prefix = typeof wiki.prefix === "string" && wiki.prefix.trim()
+            ? wiki.prefix.trim()
+            : existing?.prefix || targetKey;
+        const owner = usedPrefixes.get(prefix.toLowerCase());
+        if (owner && owner !== targetKey) {
             return { error: `The prefix \`${prefix}\` is already used by another wiki in this server.` };
         }
-        usedPrefixes.add(prefix.toLowerCase());
-        wiki.baseUrl = baseUrl;
-        wiki.apiEndpoint = apiEndpoint;
-        wiki.articlePath = articlePath;
-        wiki.prefix = prefix;
+        usedPrefixes.set(prefix.toLowerCase(), targetKey);
+
+        if (wiki.default === true && !requestedDefault) requestedDefault = targetKey;
+
+        // Emoji IDs are numeric, so the loose prefill may hand them over as numbers.
+        const emojiInput = wiki.emoji !== undefined && wiki.emoji !== null ? String(wiki.emoji).trim() : "";
+        const emoji = emojiInput || existing?.emoji || "";
+        const data = {
+            name,
+            baseUrl,
+            apiEndpoint,
+            articlePath,
+            prefix,
+            game: typeof wiki.game === "string" && wiki.game.trim() ? wiki.game.trim() : existing?.game || "Custom",
+            ...(emoji ? { emoji } : {})
+        };
+
+        // Untouched entries (the field is prefilled with the whole catalogue)
+        // are not rewritten as overrides.
+        const unchanged = existing &&
+            existing.name === data.name &&
+            existing.baseUrl === data.baseUrl &&
+            existing.apiEndpoint === data.apiEndpoint &&
+            existing.articlePath === data.articlePath &&
+            String(existing.prefix || "") === data.prefix &&
+            String(existing.emoji || "") === String(data.emoji || "");
+        if (unchanged) continue;
+
+        prepared.push({ targetKey, data });
     }
 
-    const customWikis = {};
-    for (const [key, wiki] of entries) {
-        customWikis[key] = {
-            name: wiki.name.trim(),
-            baseUrl: wiki.baseUrl,
-            apiEndpoint: wiki.apiEndpoint,
-            articlePath: wiki.articlePath,
-            prefix: wiki.prefix,
-            game: typeof wiki.game === "string" && wiki.game.trim() ? wiki.game.trim() : "Custom",
-            ...(typeof wiki.emoji === "string" && wiki.emoji.trim() ? { emoji: wiki.emoji.trim() } : {})
-        };
-    }
+    if (prepared.length === 0) return {};
 
     const current = getServerConfig(guildId);
-    const addedKeys = Object.keys(customWikis);
-    const patch = {
-        customWikis: { ...(current.customWikis || {}), ...customWikis }
-    };
+    const customWikis = { ...(current.customWikis || {}) };
+    for (const { targetKey, data } of prepared) customWikis[targetKey] = data;
+
+    const targetKeys = prepared.map(item => item.targetKey);
+    const patch = { customWikis };
     if (Array.isArray(current.wikis)) {
-        patch.wikis = [...new Set([...current.wikis, ...addedKeys])];
+        patch.wikis = [...new Set([
+            ...current.wikis.filter(item => catalogue[item] || customWikis[item]),
+            ...targetKeys
+        ])];
     }
-    if (setDefault && !requestedDefault && addedKeys.length > 0) requestedDefault = addedKeys[0];
+    if (setDefault && !requestedDefault && targetKeys.length > 0) requestedDefault = targetKeys[0];
     if (requestedDefault) patch.defaultWiki = requestedDefault;
 
     // One write, so a failed batch leaves the wiki list unchanged.
     if (!setServerOverrides(guildId, patch)) {
         return { error: "Could not save your settings. Please try again later.", changed: false };
     }
-    return { note: `Added ${addedKeys.length} wiki${addedKeys.length === 1 ? "" : "s"}.`, changed: true };
+    return { note: `Saved ${targetKeys.length} wiki${targetKeys.length === 1 ? "" : "s"}.`, changed: true };
 }
 
 function applyRemovedWikis(guildId, rawValue) {
@@ -1595,7 +1677,7 @@ async function handleAdminModal(interaction) {
 
         const mapValue = interaction.fields.getTextInputValue("wikiMap").trim();
         // Only write when it changed; an emptied field clears the override.
-        if (mapValue !== formatWikiMap(getServerWikiMap(guildId)).trim()) {
+        if (mapValue !== formatWikiMap(getServerWikiMap(guildId), guildId).trim()) {
             const result = applyWikiMapValue(guildId, mapValue, catalogue);
             if (result.error) errors.push(result.error);
             if (result.note) notes.push(result.note);

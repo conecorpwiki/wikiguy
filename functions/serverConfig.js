@@ -484,7 +484,18 @@ function resolveWikiKey(guildId, value) {
     const catalogue = getServerWikis(guildId);
     const input = String(value).trim();
     if (catalogue[input]) return input;
+
+    // Wiki names are the user-facing identifier, matched case-insensitively.
     const lower = input.toLowerCase();
+    const byName = Object.keys(catalogue).filter(key => String(catalogue[key].name || "").toLowerCase() === lower);
+    if (byName.length === 1) return byName[0];
+    if (byName.length > 1) {
+        // Two wikis share a name apart from capitalisation: require exact case.
+        const exact = byName.filter(key => catalogue[key].name === input);
+        return exact.length === 1 ? exact[0] : null;
+    }
+
+    // Prefixes still resolve for older configurations.
     return Object.keys(catalogue)
         .find(key => String(catalogue[key].prefix || "").toLowerCase() === lower) || null;
 }
@@ -727,8 +738,58 @@ async function applyServerProfile(guild, changedKeys = null) {
     });
 }
 
+// Old configurations referenced wikis by key. Keys still resolve, but drop
+// references to wikis that no longer exist so the name-based editor stays clean.
+function migrateSavedConfig(config) {
+    let changed = false;
+    for (const entry of Object.values(config)) {
+        if (!entry || typeof entry !== "object") continue;
+        const custom = entry.customWikis && typeof entry.customWikis === "object" ? entry.customWikis : {};
+        const catalogue = { ...WIKIS, ...custom };
+        for (const key of Array.isArray(entry.removedWikis) ? entry.removedWikis : []) delete catalogue[key];
+
+        if (Array.isArray(entry.wikis)) {
+            const filtered = [...new Set(entry.wikis.filter(key => catalogue[key]))];
+            if (filtered.length !== entry.wikis.length) {
+                entry.wikis = filtered;
+                changed = true;
+            }
+        }
+        if (Array.isArray(entry.talkWikis)) {
+            const filtered = entry.talkWikis.filter(key => catalogue[key]);
+            if (filtered.length !== entry.talkWikis.length) {
+                entry.talkWikis = filtered;
+                changed = true;
+            }
+        }
+        if (entry.defaultWiki && !catalogue[entry.defaultWiki]) {
+            delete entry.defaultWiki;
+            changed = true;
+        }
+        if (entry.wikiMap && typeof entry.wikiMap === "object" && !Array.isArray(entry.wikiMap)) {
+            for (const [channelId, key] of Object.entries(entry.wikiMap)) {
+                if (!catalogue[key]) {
+                    delete entry.wikiMap[channelId];
+                    changed = true;
+                }
+            }
+        }
+    }
+    return changed;
+}
+
 // Load saved settings (or the newest backup) once when the module is first used.
 load();
+
+// Migrate old key-based references once, then keep the cleaned file.
+if (migrateSavedConfig(saved)) {
+    try {
+        persist(saved);
+        console.log("serverConfig: migrated old wiki references.");
+    } catch (error) {
+        console.warn("Could not write the migrated server config:", error.message);
+    }
+}
 
 // Fills in profile values that Discord already has but the data file lost
 // (for example after a redeploy), so the panel knows about them again.

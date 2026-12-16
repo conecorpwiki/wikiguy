@@ -295,10 +295,9 @@ function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, bu
 
     const hasContent = content && content !== "No content available.";
     const hasGallery = gallery && gallery.length > 0;
-    // This is used by both the media gallery and its overflow button.
-    const galleryLimit = hasGallery
-        ? (gallery.length >= 9 ? 9 : gallery.length >= 6 ? 6 : gallery.length >= 4 ? 4 : 1)
-        : 0;
+    // Embed every item up to nine; anything beyond that goes behind the
+    // overflow button. This is used by both the media gallery and the button.
+    const galleryLimit = hasGallery ? Math.min(gallery.length, 9) : 0;
 
     const isOnlyGalleryHeader = hasContent && content.trim() === "## Gallery";
     const shouldShowTextSection = hasContent && !(isOnlyGalleryHeader && hasGallery);

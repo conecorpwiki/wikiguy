@@ -67,6 +67,29 @@ function getFullSizeImageUrl(url) {
     return url;
 }
 
+// Discord media galleries can't render SVGs. MediaWiki rasterizes them on
+// request, so an SVG URL is swapped for a PNG thumbnail of the same file.
+function getGalleryImageUrl(url, width = 800) {
+    if (!url) return url;
+
+    let urlObj;
+    try {
+        urlObj = new URL(url);
+    } catch {
+        return url;
+    }
+
+    // Expected shape: <base>/<x>/<xy>/<file>.svg
+    const parts = urlObj.pathname.split('/');
+    const filename = parts.pop();
+    if (!/\.svg$/i.test(filename || '') || parts.length < 2) return url;
+
+    const hash2 = parts.pop();
+    const hash1 = parts.pop();
+    urlObj.pathname = [...parts, 'thumb', hash1, hash2, filename, `${width}px-${filename}.png`].join('/');
+    return urlObj.href;
+}
+
 function linkIntroductionPageName(content, pageTitle, wikiConfig) {
     if (!content || !pageTitle || !wikiConfig) return content;
 
@@ -672,6 +695,8 @@ async function getSectionContent(pageTitle, sectionName, wikiConfig) {
 
                 // Transform to full-size URL
                 src = getFullSizeImageUrl(src);
+                // SVGs can't be shown in a Discord media gallery; use a PNG.
+                src = getGalleryImageUrl(src);
 
                 const caption = $el.find('.gallerytext').text().trim();
                 galleryItems.push({ url: src, caption });
