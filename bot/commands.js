@@ -33,7 +33,6 @@ const wikiChoices = Object.entries(WIKIS).map(([key, wiki]) => ({
     name: wiki.name,
     value: key
 }));
-const hasMultipleWikis = Object.keys(WIKIS).length > 1;
 const wikiOption = (required = true) => ({
     name: 'wiki',
     description: 'The wiki to search in',
@@ -179,7 +178,7 @@ const allCommands = [
         integrationTypes: [0, 1],
         contexts: [0, 1, 2],
         options: [
-            ...(hasMultipleWikis ? [wikiOption(true)] : []),
+            wikiOption(true),
             {
                 name: 'category',
                 description: 'The time period to view contribution scores for',
@@ -200,7 +199,7 @@ const allCommands = [
         integrationTypes: [0, 1],
         contexts: [0, 1, 2],
         options: [
-            ...(hasMultipleWikis ? [wikiOption(true)] : []),
+            wikiOption(true),
             ephemeralOption
         ]
     },
@@ -215,7 +214,7 @@ const allCommands = [
                 description: 'Search for a wiki page',
                 type: 1, // SUB_COMMAND
                 options: [
-                    ...(hasMultipleWikis ? [wikiOption(true)] : []),
+                    wikiOption(true),
                     {
                         name: 'page',
                         description: 'The page to search for',
@@ -238,7 +237,7 @@ const allCommands = [
                 description: 'Search for a wiki file',
                 type: 1, // SUB_COMMAND
                 options: [
-                    ...(hasMultipleWikis ? [wikiOption(true)] : []),
+                    wikiOption(true),
                     {
                         name: 'file',
                         description: 'The file to search for',
@@ -257,7 +256,7 @@ const allCommands = [
         integrationTypes: [0, 1],
         contexts: [0, 1, 2],
         options: [
-            ...(hasMultipleWikis ? [wikiOption(true)] : []),
+            wikiOption(true),
             { name: 'username', description: 'The wiki username', type: 3, required: true, autocomplete: true },
             ephemeralOption
         ]
@@ -268,7 +267,7 @@ const allCommands = [
         integrationTypes: [0, 1],
         contexts: [0, 1, 2],
         options: [
-            ...(hasMultipleWikis ? [wikiOption(false)] : []),
+            wikiOption(false),
             {
                 name: 'rootpage',
                 description: 'Only choose pages without subpages',
@@ -279,7 +278,7 @@ const allCommands = [
         ]
     },
     {
-        name: 'admin',
+        name: 'setup',
         description: 'Configure the bot for this server',
         integrationTypes: [0],
         contexts: [0],
@@ -344,7 +343,9 @@ function applyWikiChoices(options, wikiChoices, useAutocomplete = true) {
         .filter(option => !(option.name === 'wiki' && wikiChoices.length <= 1))
         .map(option => {
             const copy = { ...option };
-            if (Array.isArray(option.options)) copy.options = applyWikiChoices(option.options, wikiChoices, useAutocomplete);
+            if (Array.isArray(option.options)) {
+                copy.options = applyWikiChoices(option.options, wikiChoices, useAutocomplete);
+            }
             if (option.name === 'wiki') {
                 if (useAutocomplete) {
                     copy.autocomplete = true;
@@ -370,7 +371,7 @@ function buildGuildCommands(guildId) {
     // A server that has not been set up yet only gets the setup commands.
     if (!isServerConfigured(guildId)) {
         return commands
-            .filter(command => command.name === "admin")
+            .filter(command => command.name === "setup")
             .map(command => scopeCommand(structuredClone(command), false));
     }
 
@@ -399,16 +400,37 @@ function buildGuildCommands(guildId) {
     return list;
 }
 
+// DMs use a url option instead of the wiki key option.
+function toUrlOptions(options) {
+    return (options || []).map(option => {
+        if (option.name === 'wiki') {
+            const { choices, ...rest } = option;
+            return {
+                ...rest,
+                name: 'url',
+                description: 'The wiki URL (https:// is optional)',
+                autocomplete: true
+            };
+        }
+        if (Array.isArray(option.options)) {
+            return { ...option, options: toUrlOptions(option.options) };
+        }
+        return option;
+    });
+}
+
 // DM/private-channel copies of the commands. Server-only commands stay out.
 function buildDmCommands() {
     const wikiChoices = Object.entries(WIKIS).map(([key, wiki]) => ({ name: wiki.name, value: key }));
     const list = [];
 
     for (const base of commands) {
-        if (base.name === 'admin') continue;
+        if (base.name === 'setup') continue;
         if (!getServerCommandEnabled(null, base.name)) continue;
         const command = structuredClone(base);
-        command.options = applyWikiChoices(command.options, wikiChoices, command.name !== 'random');
+        command.options = applyWikiChoices(command.options, wikiChoices, base.name !== 'random');
+        // DMs take the wiki as a URL instead of a preset key.
+        command.options = toUrlOptions(command.options);
         if (command.name === 'speedrun') {
             command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(null, option.name));
             if (command.options.length === 0) continue;

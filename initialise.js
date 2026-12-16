@@ -15,6 +15,7 @@ const { startDeletionWatch } = require("./bot/deletionWatch.js");
 const { startTalkWatch } = require("./bot/talkWatch.js");
 const { startTracker } = require("./functions/tracker.js");
 const { startEventTracker } = require("./functions/eventTracker.js");
+const { sendIntroMessage } = require("./bot/introMessage.js");
 const {
     getServerFeature,
     getDefaultWikiKey,
@@ -107,15 +108,26 @@ client.once("ready", async () => {
     }
 });
 
-client.on("guildCreate", guild => {
+client.on("guildCreate", async guild => {
     if (restoreServerConfig(guild.id)) {
         console.log(`Restored archived settings for ${guild.name || guild.id}.`);
     }
-    syncGuildCommands(guild).catch(err =>
-        console.error(`Failed to register commands in ${guild.name}:`, err)
-    );
+
+    let adminCommandId = null;
+    try {
+        const registered = await syncGuildCommands(guild);
+        adminCommandId = registered?.find?.(command => command.name === "setup")?.id || null;
+    } catch (err) {
+        console.error(`Failed to register commands in ${guild.name}:`, err);
+    }
+
     applyServerProfile(guild).catch(err =>
         console.warn(`Failed to apply server profile in ${guild.name}:`, err.message)
+    );
+
+    // DM whoever added the bot a short welcome (or refresh the previous one).
+    sendIntroMessage(client, guild, adminCommandId).catch(err =>
+        console.warn(`Failed to send the intro message for ${guild.name}:`, err.message)
     );
 });
 

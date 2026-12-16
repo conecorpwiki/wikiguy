@@ -1,0 +1,104 @@
+const fs = require("fs");
+const path = require("path");
+const {
+    AuditLogEvent,
+    ContainerBuilder,
+    MessageFlags,
+    TextDisplayBuilder
+} = require("discord.js");
+const { getBotName } = require("./name.js");
+
+// Remember which DM was sent to which user, so the message can be edited
+// instead of sent again.
+const STATE_PATH = path.join(__dirname, "..", "data", "intro-messages.json");
+
+function loadState() {
+    try {
+        const parsed = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
+        return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function saveState(state) {
+    try {
+        fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
+        fs.writeFileSync(STATE_PATH, `${JSON.stringify(state, null, 2)}\n`);
+    } catch (error) {
+        console.warn("introMessage: could not save state:", error.message);
+    }
+}
+
+async function findInviterId(guild) {
+    try {
+        const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.BotAdd, limit: 5 });
+        const entry = logs.entries.find(item => item.targetId === guild.client?.user?.id);
+        if (entry?.executorId) return entry.executorId;
+    } catch {
+        // No View Audit Log permission: fall back to the owner.
+    }
+    return guild.ownerId;
+}
+
+function buildIntroPayload(botName, applicationId, adminCommandId) {
+    const container = new ContainerBuilder();
+    container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent([
+            "## Getting started",
+            `Thanks for using ${botName}! I can embed wiki pages from \`[[Page]]\` or \`{{Template}}\` links, search wikis, show speedrun leaderboards, user profiles and more.`,
+            adminCommandId
+                ? `Get started using the bot by setting up </setup:${adminCommandId}> now.`
+                : "Get started using the bot by setting up `/setup` now."
+        ].join("\n\n"))
+    );
+
+    const note = new TextDisplayBuilder().setContent(
+        `Note: You are receiving this message because you authorized [${botName}](<https://discord.com/oauth2/authorize?client_id=${applicationId}>) to your profile or a server you manage.`
+    );
+
+    return { components: [container, note], flags: MessageFlags.IsComponentsV2 };
+}
+
+// Sends (or refreshes) the welcome DM to whoever added the bot.
+async function sendIntroMessage(client, guild, adminCommandId = null) {
+    const inviterId = await findInviterId(guild);
+    if (!inviterId) return null;
+
+    const user = await client.users.fetch(inviterId).catch(() => null);
+    if (!user) return null;
+
+    let dm;
+    try {
+        dm = await user.createDM();
+    } catch {
+        // DMs closed or blocked: leave it.
+        return null;
+    }
+
+    const payload = buildIntroPayload(getBotName(), client.user?.id, adminCommandId);
+    const state = loadState();
+    const previous = state[inviterId];
+
+    if (previous?.messageId && previous.channelId === dm.id) {
+        try {
+            const message = await dm.messages.fetch(previous.messageId);
+            await message.edit(payload);
+            return message;
+        } catch {
+            // Gone or unreadable: fall through and send a new one.
+        }
+    }
+
+    try {
+        const message = await dm.send(payload);
+        state[inviterId] = { channelId: dm.id, messageId: message.id };
+        saveState(state);
+        return message;
+    } catch {
+        // DMs blocked: leave it.
+        return null;
+    }
+}
+
+module.exports = { sendIntroMessage, buildIntroPayload, findInviterId };

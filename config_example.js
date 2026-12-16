@@ -1,4 +1,4 @@
-// @deprecated Servers are configured with /admin now. Copy this file to
+// @deprecated Servers are configured with /setup now. Copy this file to
 // config.js only when self-hosting and you want deployment-level defaults.
 // --- WIKI CONFIGURATION ---
 const BOT_NAME = "";
@@ -20,7 +20,7 @@ const WIKIS = {
 const WIKI_MAP = undefined;
 
 // Enable or disable slash commands globally. Servers can override individual
-// commands with editMe below or with /admin.
+// commands with editMe below or with /setup.
 const COMMANDS = {
     speedrun: true,
     contribs: true,
@@ -29,11 +29,11 @@ const COMMANDS = {
     user: true,
     random: true,
     cosmetic: true,
-    admin: true,
+    setup: true,
     upload: true
 };
 
-// Background features. Servers can override these with editMe or /admin.
+// Background features. Servers can override these with editMe or /setup.
 const FEATURES = {
     inlineText: true,
     visitTracker: false,
@@ -50,10 +50,10 @@ const SPEEDRUN_PRESETS = {
     "untitled-tag-game": { label: "untitled tag game", subcommands: ["utg", "ufg"] }
 };
 
-// User IDs allowed to use /admin even without Manage Server.
+// User IDs allowed to use /setup even without Manage Server.
 const ADMIN_USER_IDS = ["538674236127182866"];
 
-// /admin settings are stored in data/server-config.json and backed up to
+// /setup settings are stored in data/server-config.json and backed up to
 // backups/ on startup and every intervalMs (12 hours by default).
 const CONFIG_BACKUP = {
     intervalMs: 12 * 60 * 60 * 1000,
@@ -62,7 +62,7 @@ const CONFIG_BACKUP = {
 };
 
 // Per-server configuration, keyed by Discord server ID. `default` applies to
-// every server. Values saved with /admin override this object.
+// every server. Values saved with /setup override this object.
 const editMe = {
     default: {
         name: "",     // bot nickname in the server
@@ -71,7 +71,7 @@ const editMe = {
         banner: "",   // server banner image URL
         defaultWiki: null, // wiki preset used when nothing else matches
         wikis: null,       // enabled wiki presets (null = all)
-        customWikis: {},   // extra wiki presets added with /admin
+        customWikis: {},   // extra wiki presets added with /setup
         wikiMap: null,     // channel ID -> wiki key (null = use WIKI_MAP)
         commands: {},      // { commandName: true/false }
         features: {},      // { featureName: true/false }

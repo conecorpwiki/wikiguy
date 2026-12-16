@@ -324,7 +324,7 @@ function restoreServerConfig(guildId) {
 }
 
 function getServerCommandEnabled(guildId, commandName) {
-    if (commandName === "admin") return true;
+    if (commandName === "setup") return true;
     const lockedGuild = GUILD_LOCKED_COMMANDS[commandName];
     if (lockedGuild && String(guildId) !== String(lockedGuild)) return false;
     const config = getServerConfig(guildId);
@@ -438,16 +438,18 @@ function setRemovedWikiKeys(guildId, keys) {
 }
 
 // Removes a custom wiki, or marks a built-in preset as removed for this server.
+// Accepts the internal key or the wiki prefix.
 function removeWiki(guildId, key) {
     if (!guildId || !key) return false;
     const id = String(guildId);
-    if (saved[id]?.customWikis?.[key]) {
-        return removeCustomWiki(id, key);
+    const resolved = resolveWikiKey(id, key) || key;
+    if (saved[id]?.customWikis?.[resolved]) {
+        return removeCustomWiki(id, resolved);
     }
-    if (WIKIS[key]) {
+    if (WIKIS[resolved]) {
         const removed = getRemovedWikiKeys(id);
-        if (removed.includes(key)) return false;
-        return setRemovedWikiKeys(id, [...removed, key]);
+        if (removed.includes(resolved)) return false;
+        return setRemovedWikiKeys(id, [...removed, resolved]);
     }
     return false;
 }
@@ -460,20 +462,36 @@ function getServerWikiMap(guildId) {
     return WIKI_MAP || {};
 }
 
+function resolveWikiKey(guildId, value) {
+    if (!value) return null;
+    const catalogue = getServerWikis(guildId);
+    const input = String(value).trim();
+    if (catalogue[input]) return input;
+    const lower = input.toLowerCase();
+    return Object.keys(catalogue)
+        .find(key => String(catalogue[key].prefix || "").toLowerCase() === lower) || null;
+}
+
 function getServerWiki(guildId, wikiKey) {
     if (!wikiKey) return null;
-    return getServerWikis(guildId)[wikiKey] || null;
+    const catalogue = getServerWikis(guildId);
+    return catalogue[wikiKey] || catalogue[resolveWikiKey(guildId, wikiKey)] || null;
 }
 
 function setCustomWiki(guildId, key, wiki) {
     if (!guildId) return false;
     const id = String(guildId);
     const merged = getServerConfig(id);
+    const catalogue = getServerWikis(id);
     const patch = {
         customWikis: { ...(merged.customWikis || {}), [key]: wiki }
     };
-    if (Array.isArray(merged.wikis) && !merged.wikis.includes(key)) {
-        patch.wikis = [...merged.wikis, key];
+    if (Array.isArray(merged.wikis)) {
+        // Keep only wikis that still exist, then make sure the new one is on.
+        patch.wikis = [...new Set([
+            ...merged.wikis.filter(item => catalogue[item] || item === key),
+            key
+        ])];
     }
     return setServerOverrides(id, patch);
 }
@@ -724,6 +742,7 @@ module.exports = {
     getEnabledWikiKeys,
     getServerWikis,
     getServerWiki,
+    resolveWikiKey,
     getServerWikiMap,
     getCustomWikis,
     getRemovedWikiKeys,

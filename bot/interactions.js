@@ -93,6 +93,53 @@ function nextRandomWikiKey(guildId) {
     return keys[Math.floor(Math.random() * keys.length)];
 }
 
+// Suggested wiki hosts for the url option (autocomplete only; any URL works).
+const WIKI_URL_SUGGESTIONS = [
+    "tagging.wiki", "farm.miraheze.org", "fischipedia.org", "sb64.conecorp.cc", "sr.conecorp.cc",
+    "abj.conecorp.cc", "doorsgame.wiki", "zh.doorsgame.wiki", "pt-br.doorsgame.wiki",
+    "fr.doorsgame.wiki", "pl.doorsgame.wiki", "de.doorsgame.wiki", "ru.doorsgame.wiki",
+    "wiki.blockate.com", "housing.miraheze.org", "sewh.miraheze.org", "cafe.miraheze.org"
+];
+
+function getRequestedUrlOption(interaction) {
+    try {
+        return interaction.options.getString('url');
+    } catch {
+        return null;
+    }
+}
+
+// DMs (and private channels) take a wiki URL instead of a preset key.
+function wikiFromUrl(rawUrl) {
+    const cleaned = String(rawUrl || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+    const host = cleaned.split("/")[0].toLowerCase();
+    if (!host) return null;
+
+    const match = Object.values(WIKIS).find(wiki => {
+        try {
+            return new URL(wiki.baseUrl).host.toLowerCase() === host;
+        } catch {
+            return false;
+        }
+    });
+    if (match) return match;
+
+    return {
+        name: host,
+        baseUrl: `https://${host}`,
+        apiEndpoint: `https://${host}/w/api.php`,
+        articlePath: `https://${host}/`,
+        prefix: host.split(".")[0].slice(0, 16)
+    };
+}
+
+function resolveWikiConfig(interaction, allowRandom = false) {
+    const url = getRequestedUrlOption(interaction);
+    if (url) return wikiFromUrl(url);
+    const key = getInteractionWikiKey(interaction, allowRandom);
+    return getServerWiki(interaction.guildId, key);
+}
+
 // /cosmetic reads the wiki configured for this server (defaults to the UTG wiki).
 function getCosmeticWikiConfig(guildId) {
     const key = getServerConfig(guildId)?.cosmeticWiki || 'untitled-tag-game';
@@ -715,6 +762,16 @@ async function handleInteraction(interaction) {
             return interaction.respond(choices).catch(() => {});
         }
 
+        // In DMs the wiki is a URL option; suggest known hosts (any URL works).
+        if (focused.name === 'url') {
+            const prefix = String(focused.value || '').toLowerCase().replace(/^https?:\/\//, '');
+            const choices = WIKI_URL_SUGGESTIONS
+                .filter(host => host.includes(prefix))
+                .slice(0, 25)
+                .map(host => ({ name: host, value: host }));
+            return interaction.respond(choices).catch(() => {});
+        }
+
         if (interaction.commandName === 'cosmetic') {
             const focusedOption = interaction.options.getFocused(true);
             if (focusedOption.name !== 'name') return interaction.respond([]).catch(() => {});
@@ -724,10 +781,9 @@ async function handleInteraction(interaction) {
 
         if (interaction.commandName === 'parse' || interaction.commandName === 'wiki' || interaction.commandName === 'user') {
             const focusedOption = interaction.options.getFocused(true);
-            const wikiKey = getInteractionWikiKey(interaction);
-            const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
+            const wikiConfig = resolveWikiConfig(interaction);
 
-            if (!wikiConfig || !isWikiEnabled(interaction.guildId, wikiKey)) {
+            if (!wikiConfig) {
                 return interaction.respond([]).catch(() => {});
             }
 
@@ -751,7 +807,7 @@ async function handleInteraction(interaction) {
     if (interaction.commandName === 'contribs') {
         try {
             const category = interaction.options.getString('category') || '7';
-            await handleContribScoresRequest(interaction, { toggleContribScore: isContribScoreEnabled(interaction.guildId), emoji: getContribsEmoji(interaction.guildId), WIKIS: getServerWikis(interaction.guildId), buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, category, wikiConfig: getServerWiki(interaction.guildId, getInteractionWikiKey(interaction)) });
+            await handleContribScoresRequest(interaction, { toggleContribScore: isContribScoreEnabled(interaction.guildId), emoji: getContribsEmoji(interaction.guildId), WIKIS: getServerWikis(interaction.guildId), buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, category, wikiConfig: resolveWikiConfig(interaction) });
             return;
         } catch (err) {
             return sendInteractionError(interaction, err, 'contribs');
@@ -880,8 +936,7 @@ async function handleInteraction(interaction) {
             return sendInteractionError(interaction, err, 'cosmetic');
         }
     } else if (interaction.commandName === 'wiki') {
-        const wikiKey = getInteractionWikiKey(interaction);
-        const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
+        const wikiConfig = resolveWikiConfig(interaction);
 
         if (!wikiConfig) {
             await interaction.reply({ content: 'Unknown wiki selection.', ephemeral: true }).catch(() => {});
@@ -912,8 +967,7 @@ async function handleInteraction(interaction) {
             }
         }
     } else if (interaction.commandName === 'user' || interaction.commandName === 'random') {
-        const wikiKey = getInteractionWikiKey(interaction, true);
-        const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
+        const wikiConfig = resolveWikiConfig(interaction, true);
         if (!wikiConfig) {
             await interaction.reply({ content: 'Unknown wiki selection.', ephemeral: true }).catch(() => {});
             return;
@@ -933,8 +987,7 @@ async function handleInteraction(interaction) {
         }
     } else if (interaction.commandName === 'parse') {
         const subCommand = interaction.options.getSubcommand();
-        const wikiKey = getInteractionWikiKey(interaction);
-        const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
+        const wikiConfig = resolveWikiConfig(interaction);
 
         if (!wikiConfig) {
             await interaction.reply({ content: 'Unknown wiki selection.', ephemeral: true }).catch(() => {});

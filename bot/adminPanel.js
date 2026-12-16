@@ -30,6 +30,7 @@ const {
     getDefaultWikiKey,
     getServerProfile,
     getServerWikis,
+    resolveWikiKey,
     getServerWikiMap,
     getWatcherChannel,
     getUploadConfig,
@@ -71,11 +72,13 @@ const ADD_WIKI_TEMPLATE = {
     }
 };
 
-// The field is shown without quote characters; they are restored when parsed.
+// The field is shown without quote characters or URL schemes; they are
+// restored when parsed.
 function formatLooseJson(value) {
     return JSON.stringify(value, null, 2)
         .replace(/"([A-Za-z0-9_$-]+)":/g, "$1:")
-        .replace(/: "([^"\\]*)"/g, ": $1");
+        .replace(/: "([^"\\]*)"/g, ": $1")
+        .replace(/(:\s*)https?:\/\//g, "$1");
 }
 
 const ADD_WIKI_PREFILL = formatLooseJson(ADD_WIKI_TEMPLATE);
@@ -117,7 +120,7 @@ const FEATURE_DESCRIPTIONS = {
 };
 
 // admin itself is always available, so it is not a toggle.
-const TOGGLEABLE_COMMANDS = Object.keys(COMMANDS).filter(name => name !== "admin");
+const TOGGLEABLE_COMMANDS = Object.keys(COMMANDS).filter(name => name !== "setup");
 
 // Server-locked entries are only listed where they can actually run.
 function getAvailableCommands(guildId) {
@@ -170,7 +173,7 @@ function buildPanel(guild, note = null) {
 
     const container = new ContainerBuilder();
     container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`## /admin · ${guild.name}`)
+        new TextDisplayBuilder().setContent(`## /setup · ${guild.name}`)
     );
 
     // Notes (save results, export codes) go right below the heading.
@@ -225,42 +228,41 @@ function buildPanel(guild, note = null) {
         { id: "features", label: "Customise features", emoji: "🧩", style: ButtonStyle.Secondary }
     ));
 
-    // Feature shortcuts.
-    const featureRow = [
-        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}speedrun`).setLabel("Speedrun").setEmoji("⏱️").setStyle(ButtonStyle.Secondary)
-    ];
-    if (getServerFeature(guild.id, "visitTracker")) {
-        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}tracker`).setLabel("Visit tracker").setEmoji("🎮").setStyle(ButtonStyle.Secondary));
+    // Speedrun / tracker / contribs shortcuts.
+    const featureRow = [];
+    if (getServerCommandEnabled(guild.id, "speedrun")) {
+        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}speedrun`).setLabel("Speedrun").setEmoji("⏱️").setStyle(ButtonStyle.Secondary));
     }
-    if (getServerFeature(guild.id, "eventTracker")) {
-        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}eventtracker`).setLabel("Event tracker").setEmoji("📅").setStyle(ButtonStyle.Secondary));
-    }
-    if (getServerCommandEnabled(guild.id, "cosmetic")) {
-        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}cosmetic`).setLabel("Cosmetic").setEmoji("👕").setStyle(ButtonStyle.Secondary));
-    }
-    if (getServerCommandEnabled(guild.id, "upload")) {
-        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}upload`).setLabel("Upload").setEmoji("📎").setStyle(ButtonStyle.Secondary));
-    }
-    if (getServerFeature(guild.id, "talkWatch") || getServerFeature(guild.id, "deletionWatch")) {
-        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}watchers`).setLabel("Watcher").setEmoji("👀").setStyle(ButtonStyle.Secondary));
-    }
+    featureRow.push(
+        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}tracker`).setLabel("Visit tracker").setEmoji("🎮").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}eventtracker`).setLabel("Event tracker").setEmoji("📅").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}contribs`).setLabel("Contribs").setEmoji("📊").setStyle(ButtonStyle.Secondary)
+    );
     container.addActionRowComponents(new ActionRowBuilder().addComponents(featureRow.slice(0, 5)));
 
-    // Contribs configuration + reset.
+    // Reset / import / export.
     container.addActionRowComponents(
         new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}contribs`).setLabel("Contribs").setEmoji("📊").setStyle(ButtonStyle.Secondary),
-            new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger)
+            new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}import`).setLabel("Import config").setEmoji("📥").setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(EXPORT_ID).setLabel("Export config").setEmoji("📤").setStyle(ButtonStyle.Secondary)
         )
     );
 
-    // Import/export sit below everything else.
-    container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId(EXPORT_ID).setLabel("Export config").setEmoji("📤").setStyle(ButtonStyle.Secondary),
-            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}import`).setLabel("Import config").setEmoji("📥").setStyle(ButtonStyle.Secondary)
-        )
-    );
+    // Remaining server-specific editors.
+    const extraRow = [];
+    if (getServerCommandEnabled(guild.id, "cosmetic")) {
+        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}cosmetic`).setLabel("Cosmetic").setEmoji("👕").setStyle(ButtonStyle.Secondary));
+    }
+    if (getServerCommandEnabled(guild.id, "upload")) {
+        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}upload`).setLabel("Upload").setEmoji("📎").setStyle(ButtonStyle.Secondary));
+    }
+    if (getServerFeature(guild.id, "talkWatch") || getServerFeature(guild.id, "deletionWatch")) {
+        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}watchers`).setLabel("Watcher").setEmoji("👀").setStyle(ButtonStyle.Secondary));
+    }
+    if (extraRow.length > 0) {
+        container.addActionRowComponents(new ActionRowBuilder().addComponents(extraRow));
+    }
 
     return container;
 }
@@ -276,7 +278,7 @@ function buildPanelPayload(guild, { ephemeral = true, note = null } = {}) {
 function buildExportView(guild, code) {
     const container = new ContainerBuilder();
     container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`## /admin · ${guild.name}`)
+        new TextDisplayBuilder().setContent(`## /setup · ${guild.name}`)
     );
     container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`\`\`\`\n${code}\n\`\`\``)
@@ -503,23 +505,28 @@ function normalizeLooseJson(text) {
     return out;
 }
 
-// Quotes bare string values (leaves numbers, booleans, objects and arrays).
+// Quotes bare string values (leaves numbers, booleans, objects and arrays) and
+// restores https:// for URL fields that were shown without it.
 function quoteBareValues(text) {
     return String(text).split(/\r?\n/).map(line => {
-        const match = line.match(/^(\s*[A-Za-z0-9_$"-][^:]*:\s*)([^"{[].*?)(,?)(\s*)$/);
+        const match = line.match(/^(\s*)([A-Za-z0-9_$-]+|"[^"]+")\s*:\s*(.*?)(,?)(\s*)$/);
         if (!match) return line;
-        const [, head, value, comma, tail] = match;
-        const trimmed = value.trim();
-        if (
-            !trimmed ||
-            trimmed.startsWith("{") ||
-            trimmed.startsWith("[") ||
-            /^-?\d+(\.\d+)?$/.test(trimmed) ||
-            /^(true|false|null)$/i.test(trimmed)
-        ) {
-            return line;
+        const [, indent, rawKey, rawValue, comma, tail] = match;
+        const key = rawKey.replace(/^"|"$/g, "");
+        let value = rawValue.trim();
+        if (!value || value.startsWith("{") || value.startsWith("[")) return line;
+
+        const isUrlKey = /^(baseUrl|apiEndpoint|articlePath)$/i.test(key);
+        const quoted = value.startsWith('"') && value.endsWith('"');
+        const inner = quoted ? value.slice(1, -1) : value;
+
+        if (isUrlKey && !/^[a-z][a-z0-9+.-]*:\/\//i.test(inner)) {
+            value = `"https://${inner}"`;
+        } else if (!quoted) {
+            if (/^-?\d+(\.\d+)?$/.test(value) || /^(true|false|null)$/i.test(value)) return line;
+            value = `"${value}"`;
         }
-        return `${head}"${trimmed}"${comma}${tail}`;
+        return `${indent}${key}: ${value}${comma}${tail}`;
     }).join("\n");
 }
 
@@ -549,7 +556,8 @@ function closeOpenBraces(text) {
 }
 
 function parseJsonFragment(raw) {
-    const text = String(raw || "").trim();
+    // Smart quotes pasted from notes/Discord are normalized to plain quotes.
+    const text = String(raw || "").trim().replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
     // Strip a dangling comma from the end, normalize keys/values, and close
     // any braces that the pasted fragment left open.
     const normalized = closeOpenBraces(normalizeLooseJson(quoteBareValues(text)).replace(/,\s*$/, ""));
@@ -601,7 +609,7 @@ function formatWikiKeyList(guildId) {
     const catalogue = getServerWikis(guildId);
     const custom = getCustomWikis(guildId);
     const lines = Object.entries(catalogue).map(([key, wiki]) =>
-        `* \`${key}\` — ${wiki.name}${custom[key] ? " (custom)" : ""}`
+        `* \`${wiki.prefix || key}\` — ${wiki.name}${custom[key] ? " (custom)" : ""}`
     );
     return lines.join("\n") || "*none*";
 }
@@ -862,7 +870,7 @@ function buildModal(type, guild) {
         const labels = [];
         if (defaultWikiOptions.length > 0) {
             labels.push(
-                new LabelBuilder().setLabel("Default wiki").setStringSelectMenuComponent(
+                new LabelBuilder().setLabel("Default wiki").setDescription("Save first, then set the default wiki with the newly added wikis.").setStringSelectMenuComponent(
                     new StringSelectMenuBuilder()
                         .setCustomId("defaultWiki")
                         .setPlaceholder("Choose a wiki")
@@ -948,12 +956,20 @@ function applyWikiMapValue(guildId, value, catalogue = getServerWikis(guildId)) 
     if (parsed.error) return { error: parsed.error };
     // The barebones example is ignored when submitted unchanged.
     if (JSON.stringify(parsed.map) === JSON.stringify(PLACEHOLDER_WIKI_MAP)) return {};
-    const unknown = [...new Set(Object.values(parsed.map).filter(key => !catalogue[key]))];
-    if (unknown.length > 0) {
-        return { error: `Unknown wiki key(s): ${unknown.map(key => `\`${key}\``).join(", ")}. Add them with Add wiki first.` };
+
+    const resolved = {};
+    const unknown = [];
+    for (const [channelId, rawKey] of Object.entries(parsed.map)) {
+        const key = resolveWikiKey(guildId, rawKey);
+        if (!key) unknown.push(rawKey);
+        else resolved[channelId] = key;
     }
-    return setWikiMap(guildId, parsed.map)
-        ? { note: Object.keys(parsed.map).length > 0 ? "Wiki map saved." : "Wiki map cleared." }
+    if (unknown.length > 0) {
+        return { error: `Unknown wiki prefix(es): ${[...new Set(unknown)].map(key => `\`${key}\``).join(", ")}. Add them with Add wiki first.` };
+    }
+
+    return setWikiMap(guildId, resolved)
+        ? { note: Object.keys(resolved).length > 0 ? "Wiki map saved." : "Wiki map cleared." }
         : { error: "Could not save your settings. Please try again later." };
 }
 
@@ -1052,8 +1068,10 @@ function applyRemovedWikis(guildId, rawValue) {
 
     const catalogue = getServerWikis(guildId);
     const alreadyRemoved = getRemovedWikiKeys(guildId);
+    // Accept the internal key or the wiki prefix.
+    const resolvedKeys = [...new Set(keys.map(key => resolveWikiKey(guildId, key) || key))];
     const problems = [];
-    for (const key of keys) {
+    for (const key of resolvedKeys) {
         if (alreadyRemoved.includes(key)) problems.push(`\`${key}\` is already removed`);
         else if (!catalogue[key]) problems.push(`\`${key}\` does not exist`);
     }
@@ -1061,8 +1079,8 @@ function applyRemovedWikis(guildId, rawValue) {
         return { error: `${problems.join("\n")}\n${formatWikiKeyList(guildId)}` };
     }
 
-    const removed = keys.filter(key => removeWiki(guildId, key));
-    const failed = keys.filter(key => !removed.includes(key));
+    const removed = resolvedKeys.filter(key => removeWiki(guildId, key));
+    const failed = resolvedKeys.filter(key => !removed.includes(key));
     if (failed.length > 0) {
         return {
             error: `Could not remove: ${failed.map(key => `\`${key}\``).join(", ")}${removed.length > 0 ? ` (removed ${removed.length} other${removed.length === 1 ? "" : "s"})` : ""}.`,
@@ -1426,8 +1444,10 @@ async function handleAdminModal(interaction) {
         } else {
             const catalogue = getServerWikis(guildId);
             const alreadyRemoved = getRemovedWikiKeys(guildId);
+            // Accept the internal key or the wiki prefix.
+            const resolvedKeys = [...new Set(keys.map(key => resolveWikiKey(guildId, key) || key))];
             const problems = [];
-            for (const key of keys) {
+            for (const key of resolvedKeys) {
                 if (alreadyRemoved.includes(key)) problems.push(`\`${key}\` is already removed`);
                 else if (!catalogue[key]) problems.push(`\`${key}\` does not exist`);
             }
@@ -1435,7 +1455,7 @@ async function handleAdminModal(interaction) {
             if (problems.length > 0) {
                 errorMessage = `${problems.join("\n")}\n${formatWikiKeyList(guildId)}`;
             } else {
-                const removed = keys.filter(key => removeWiki(guildId, key));
+                const removed = resolvedKeys.filter(key => removeWiki(guildId, key));
                 registrationChanged = removed.length > 0;
                 if (removed.length > 0) {
                     successNote = `Removed ${removed.length} wiki${removed.length === 1 ? "" : "s"}.`;
@@ -1577,7 +1597,7 @@ async function handleAdminModal(interaction) {
 
 // Returns true when the interaction belonged to the /admin panel.
 async function handleAdminInteraction(interaction) {
-    if (interaction.isChatInputCommand?.() && interaction.commandName === "admin") {
+    if (interaction.isChatInputCommand?.() && interaction.commandName === "setup") {
         await handleAdminCommand(interaction);
         return true;
     }

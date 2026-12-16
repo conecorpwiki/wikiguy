@@ -1,11 +1,11 @@
 // --- WIKI CONFIGURATION ---
-// @deprecated Servers are configured with /admin. This file is
+// @deprecated Servers are configured with /setup. This file is
 // kept only for deployment-level defaults and values that cannot be per-server
 // (built-in wiki presets, channel mapping, tracker universes, server locks).
 const BOT_NAME = "Wiki Guy";
 
 // Wiki presets. Each entry is one wiki the bot can talk to. Which presets a
-// server uses is configured per server in `editMe` below (and via /admin).
+// server uses is configured per server in `editMe` below (and via /setup).
 const WIKIS = {
     // Wikipedia (the default wiki when a server has not chosen one)
     "wikipedia-en": {
@@ -26,7 +26,7 @@ const WIKI_MAP = {
 
 // Enable or disable slash commands globally. Disabled commands are not
 // registered with Discord. Servers can turn individual commands off/on with
-// `editMe` below or with /admin.
+// `editMe` below or with /setup.
 const COMMANDS = {
     speedrun: false,
     contribs: false,
@@ -35,11 +35,11 @@ const COMMANDS = {
     user: false,
     random: false,
     cosmetic: false,
-    admin: true,
+    setup: true,
     upload: false
 };
 
-// Background features. Servers can override these with `editMe` or /admin.
+// Background features. Servers can override these with `editMe` or /setup.
 // Only inline text is on by default; everything else is enabled per server.
 const FEATURES = {
     inlineText: true,
@@ -63,30 +63,30 @@ const SPEEDRUN_PRESETS = {
     }
 };
 
-// User IDs allowed to use /admin even without Manage Server.
+// User IDs allowed to use /setup even without Manage Server.
 const ADMIN_USER_IDS = ["538674236127182866"];
 
-// Settings saved by /admin live in data/server-config.json. A copy is written
+// Settings saved by /setup live in data/server-config.json. A copy is written
 // to backups/ on startup and every `intervalMs`, keeping `retention` files.
 // The newest readable backup is restored automatically if the data file is
 // missing or corrupt.
 const CONFIG_BACKUP = {
     intervalMs: 12 * 60 * 60 * 1000, // 12 hours
-    // After /admin edits, back up once the server has been idle this long.
+    // After /setup edits, back up once the server has been idle this long.
     debounceMs: 2 * 60 * 1000,
     retention: 30
 };
 
 // --- PER-SERVER CONFIGURATION ---
 // Keyed by Discord server (guild) ID. `default` applies to every server.
-// Anything saved with /admin is stored in data/server-config.json and takes
+// Anything saved with /setup is stored in data/server-config.json and takes
 // precedence over this object.
 //
 // Each entry may set:
 //   name, pfp, bio, banner  - the bot's server profile (applied with editMe)
 //   defaultWiki            - wiki preset used when nothing else says otherwise
 //   wikis                  - wiki presets enabled in this server (null = all)
-//   customWikis            - extra wiki presets for this server (added by /admin)
+//   customWikis            - extra wiki presets for this server (added by /setup)
 //   wikiMap                - channel/category ID -> wiki key (replaces WIKI_MAP)
 //   commands               - { commandName: true/false }
 //   features               - { featureName: true/false }

@@ -46,18 +46,18 @@
 
 ## Configuration
 
-`config.js` is deprecated: each server is configured with `/admin`. The file is kept only for deployment-level defaults. A server that has never been set up only sees `/admin` until it saves its first setting (for example by enabling a wiki).
+`config.js` is deprecated: each server is configured with `/setup`. The file is kept only for deployment-level defaults. A server that has never been set up only sees `/setup` until it saves its first setting (for example by enabling a wiki).
 
 | Setting | Description |
 | --- | --- |
 | `BOT_NAME` | Optional display name. If empty or omitted, the bot’s Discord name is used. |
 | `WIKIS` | Defines the supported wikis. Each entry contains the wiki name, MediaWiki API endpoint, article URL, message prefix, optional emoji, and optionally `default: true`. |
-| `WIKI_MAP` | Optional map of Discord channel or category IDs to wiki keys. Without a channel/category match, the wiki marked `default: true` is used. If none is marked, the first wiki is used. A server can replace its map with the **Wiki configuration** editor in `/admin`. |
+| `WIKI_MAP` | Optional map of Discord channel or category IDs to wiki keys. Without a channel/category match, the wiki marked `default: true` is used. If none is marked, the first wiki is used. A server can replace its map with the **Wiki configuration** editor in `/setup`. |
 | `COMMANDS` | Enables or disables slash commands globally. Set a command to `false` to prevent registration. Available commands are `speedrun`, `contribs`, `wiki`, `parse`, `user`, `random`, `cosmetic`, `admin`, and `upload`. `/upload` is registered only in `UPLOAD.guildId` and `/cosmetic` only in `COSMETIC.guildId`. |
-| `FEATURES` | Defaults for background features: `inlineText`, `visitTracker`, `eventTracker`, `discordEvents`, `deletionWatch`, `talkWatch`, and `uploads`. Servers override them with `editMe` or `/admin`. The Roblox trackers default to `false`. |
+| `FEATURES` | Defaults for background features: `inlineText`, `visitTracker`, `eventTracker`, `discordEvents`, `deletionWatch`, `talkWatch`, and `uploads`. Servers override them with `editMe` or `/setup`. The Roblox trackers default to `false`. |
 | `SPEEDRUN_PRESETS` | Groups the `/speedrun` subcommands into presets (`CONECORP` = `sb64`/`sr`/`abj`, `untitled tag game` = `utg`/`ufg`). Servers can enable or disable each preset. |
-| `ADMIN_USER_IDS` | User IDs allowed to use `/admin` even without the **Manage Server** permission. |
-| `editMe` | Per-server configuration keyed by server ID (`default` applies everywhere): `name`, `pfp`, `bio`, `banner`, `defaultWiki`, `wikis`, `commands`, `features`, `speedrunPresets`, `trackerRoleId`. Anything saved with `/admin` overrides it. |
+| `ADMIN_USER_IDS` | User IDs allowed to use `/setup` even without the **Manage Server** permission. |
+| `editMe` | Per-server configuration keyed by server ID (`default` applies everywhere): `name`, `pfp`, `bio`, `banner`, `defaultWiki`, `wikis`, `commands`, `features`, `speedrunPresets`, `trackerRoleId`. Anything saved with `/setup` overrides it. |
 | `UPLOAD` | Configures `/upload` (`guildId`, approval expiry, per-file and total size limits, MediaWiki session reuse). |
 | `COSMETIC` | Configures `/cosmetic` (`guildId`). |
 | `TRACKER` | Configures the Roblox visit/update tracker: `guildId`, `roleId`, `distribution` (Discord channel → Roblox universe IDs; entries may set `ping: false` or their own `frequency`), `frequency`, `updateBatchWindowMs`, `updatePingAfterMs`, `intervalMs`. |
@@ -81,9 +81,9 @@ Messages can also use interwiki links configured by the channel’s wiki, such a
 
 When adding a wiki, add its configuration to `WIKIS` and update `WIKI_MAP` or the relevant status messages as needed. Discord channel, category, and emoji IDs can be copied using Discord’s Developer Mode. Emoji values are optional; unset values are omitted from buttons and contribution score lists.
 
-## Per-server configuration (`/admin`)
+## Per-server configuration (`/setup`)
 
-`/admin` opens an ephemeral Components V2 panel for the server. It can be used by the user IDs listed in `ADMIN_USER_IDS`.
+`/setup` opens an ephemeral Components V2 panel for the server. It can be used by the user IDs listed in `ADMIN_USER_IDS`.
 
 The panel shows the server’s current nickname, bio, profile picture, banner, enabled wikis, default wiki, command toggles, feature toggles and speedrun presets, with dedicated buttons to edit each one:
 
@@ -101,13 +101,13 @@ Server-locked features only show their buttons and checkbox options in the serve
 
 Every panel action is acknowledged immediately, so Discord never shows “Bot didn’t respond in time” while a save, profile update or command re-registration is running.
 
-Settings are stored in `data/server-config.json` (gitignored). Precedence is: values saved with `/admin` → `editMe[serverId]` → `editMe.default` → global settings in `config.js`.
+Settings are stored in `data/server-config.json` (gitignored). Precedence is: values saved with `/setup` → `editMe[serverId]` → `editMe.default` → global settings in `config.js`.
 
-Writes are atomic (temp file + rename), so a crash can’t leave a half-written file. On startup and every 12 hours (`CONFIG_BACKUP.intervalMs`) the file is copied into `backups/`, keeping the newest `CONFIG_BACKUP.retention` copies (30 by default). If `data/server-config.json` is missing or corrupt, the newest readable backup is restored automatically. If a save fails, `/admin` replies with an ephemeral error asking you to try again later instead of silently dropping the change. When the bot is removed from a server, that server's settings are archived to `data/archive/` and restored automatically if the bot is added back.
+Writes are atomic (temp file + rename), so a crash can’t leave a half-written file. On startup and every 12 hours (`CONFIG_BACKUP.intervalMs`) the file is copied into `backups/`, keeping the newest `CONFIG_BACKUP.retention` copies (30 by default). If `data/server-config.json` is missing or corrupt, the newest readable backup is restored automatically. If a save fails, `/setup` replies with an ephemeral error asking you to try again later instead of silently dropping the change. When the bot is removed from a server, that server's settings are archived to `data/archive/` and restored automatically if the bot is added back.
 
 ### Setting up a new server
 
-A newly added server is not set up yet: only `/admin` is registered there. Run `/admin`, pick and save a default wiki in **Wiki configuration** (or add a custom wiki there), then save; built-in wikis are already enabled when no wiki list has been saved. Setup registers only the commands that are enabled — enable the others you want in the **Commands** modal.
+A newly added server is not set up yet: only `/setup` is registered there. Run `/setup`, pick and save a default wiki in **Wiki configuration** (or add a custom wiki there), then save; built-in wikis are already enabled when no wiki list has been saved. Setup registers only the commands that are enabled — enable the others you want in the **Commands** modal.
 
 ### Exporting and importing
 
