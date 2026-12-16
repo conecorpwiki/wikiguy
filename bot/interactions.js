@@ -30,11 +30,11 @@ const {
     getServerWiki,
     getServerWikis,
     getServerConfig,
+    getContribsEmoji,
     isWikiEnabled
 } = require("../functions/serverConfig.js");
 const {
     WIKIS,
-    EMOJIS,
     NOT_FOUND_DELETE_MS,
     COSMETIC,
     SPEEDRUN_PRESETS
@@ -483,8 +483,8 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
     if (String(rawPageName).trim().toLowerCase() === "special:contributionscores") {
         return await handleContribScoresRequest(messageOrInteraction, {
             toggleContribScore: isContribScoreEnabled(messageOrInteraction.guildId),
-            WIKIS: getServerWikis(messageOrInteraction.guildId),
-            buildPageEmbed,
+            emoji: getContribsEmoji(messageOrInteraction.guildId),
+            WIKIS: getServerWikis(messageOrInteraction.guildId),            buildPageEmbed,
             botToAuthorMap,
             pruneMap,
             MessageFlags,
@@ -695,13 +695,26 @@ async function handleInteraction(interaction) {
     }
 
     if (interaction.isButton() && interaction.customId === 'contribs:help') {
+        const emojiId = getContribsEmoji(interaction.guildId);
         return interaction.reply({
-            content: `In contribution score lists, ${EMOJIS?.contribs ? `<:playerpoint:${EMOJIS.contribs}> ` : ""}is the score: \`unique pages edited + 2 × √(total edits − unique pages edited)\`. ✏️ is the number of edits (revisions) counted for the selected period.`,
+            content: `In contribution score lists, ${emojiId ? `<:playerpoint:${emojiId}> ` : ""}is the score: \`unique pages edited + 2 × √(total edits − unique pages edited)\`. ✏️ is the number of edits (revisions) counted for the selected period.`,
             flags: MessageFlags.Ephemeral
         }).catch(() => {});
     }
 
     if (interaction.isAutocomplete()) {
+        const focused = interaction.options.getFocused(true);
+
+        // Every command with a wiki option autocompletes the enabled wiki names.
+        if (focused.name === 'wiki') {
+            const prefix = String(focused.value || '').toLowerCase();
+            const choices = getEnabledWikiKeys(interaction.guildId)
+                .map(key => ({ name: getServerWiki(interaction.guildId, key)?.name || key, value: key }))
+                .filter(choice => choice.name.toLowerCase().includes(prefix) || choice.value.includes(prefix))
+                .slice(0, 25);
+            return interaction.respond(choices).catch(() => {});
+        }
+
         if (interaction.commandName === 'cosmetic') {
             const focusedOption = interaction.options.getFocused(true);
             if (focusedOption.name !== 'name') return interaction.respond([]).catch(() => {});
@@ -711,16 +724,6 @@ async function handleInteraction(interaction) {
 
         if (interaction.commandName === 'parse' || interaction.commandName === 'wiki' || interaction.commandName === 'user') {
             const focusedOption = interaction.options.getFocused(true);
-
-            if (focusedOption.name === 'wiki') {
-                const prefix = String(focusedOption.value || '').toLowerCase();
-                const choices = getEnabledWikiKeys(interaction.guildId)
-                    .map(key => ({ name: getServerWiki(interaction.guildId, key)?.name || key, value: key }))
-                    .filter(choice => choice.name.toLowerCase().includes(prefix) || choice.value.includes(prefix))
-                    .slice(0, 25);
-                return interaction.respond(choices).catch(() => {});
-            }
-
             const wikiKey = getInteractionWikiKey(interaction);
             const wikiConfig = getServerWiki(interaction.guildId, wikiKey);
 
@@ -748,7 +751,7 @@ async function handleInteraction(interaction) {
     if (interaction.commandName === 'contribs') {
         try {
             const category = interaction.options.getString('category') || '7';
-            await handleContribScoresRequest(interaction, { toggleContribScore: isContribScoreEnabled(interaction.guildId), WIKIS: getServerWikis(interaction.guildId), buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, category, wikiConfig: getServerWiki(interaction.guildId, getInteractionWikiKey(interaction)) });
+            await handleContribScoresRequest(interaction, { toggleContribScore: isContribScoreEnabled(interaction.guildId), emoji: getContribsEmoji(interaction.guildId), WIKIS: getServerWikis(interaction.guildId), buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, category, wikiConfig: getServerWiki(interaction.guildId, getInteractionWikiKey(interaction)) });
             return;
         } catch (err) {
             return sendInteractionError(interaction, err, 'contribs');

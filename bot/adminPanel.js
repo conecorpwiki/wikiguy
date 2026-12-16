@@ -47,7 +47,6 @@ const {
     isServerConfigured,
     isCommandAvailableInServer,
     isFeatureAvailableInServer,
-    isSpeedrunPresetAvailableInServer,
     isAdminUser,
     applyServerProfile
 } = require("../functions/serverConfig.js");
@@ -71,7 +70,15 @@ const ADD_WIKI_TEMPLATE = {
         prefix: "example"
     }
 };
-const ADD_WIKI_PREFILL = JSON.stringify(ADD_WIKI_TEMPLATE, null, 2);
+
+// The field is shown without quote characters; they are restored when parsed.
+function formatLooseJson(value) {
+    return JSON.stringify(value, null, 2)
+        .replace(/"([A-Za-z0-9_$-]+)":/g, "$1:")
+        .replace(/: "([^"\\]*)"/g, ": $1");
+}
+
+const ADD_WIKI_PREFILL = formatLooseJson(ADD_WIKI_TEMPLATE);
 
 const isHttpUrl = value => typeof value === "string" && /^https?:\/\/\S+$/i.test(value);
 
@@ -218,15 +225,10 @@ function buildPanel(guild, note = null) {
         { id: "features", label: "Customise features", emoji: "🧩", style: ButtonStyle.Secondary }
     ));
 
-    // Speedrun configuration + reset.
-    const utilityRow = [
-        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}speedrun`).setLabel("Speedrun configuration").setEmoji("⏱️").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger)
+    // Feature shortcuts.
+    const featureRow = [
+        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}speedrun`).setLabel("Speedrun").setEmoji("⏱️").setStyle(ButtonStyle.Secondary)
     ];
-    container.addActionRowComponents(new ActionRowBuilder().addComponents(utilityRow));
-
-    // Shortcuts to configure whatever is enabled in this server.
-    const featureRow = [];
     if (getServerFeature(guild.id, "visitTracker")) {
         featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}tracker`).setLabel("Visit tracker").setEmoji("🎮").setStyle(ButtonStyle.Secondary));
     }
@@ -242,9 +244,15 @@ function buildPanel(guild, note = null) {
     if (getServerFeature(guild.id, "talkWatch") || getServerFeature(guild.id, "deletionWatch")) {
         featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}watchers`).setLabel("Watcher").setEmoji("👀").setStyle(ButtonStyle.Secondary));
     }
-    if (featureRow.length > 0) {
-        container.addActionRowComponents(new ActionRowBuilder().addComponents(featureRow));
-    }
+    container.addActionRowComponents(new ActionRowBuilder().addComponents(featureRow.slice(0, 5)));
+
+    // Contribs configuration + reset.
+    container.addActionRowComponents(
+        new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}contribs`).setLabel("Contribs").setEmoji("📊").setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger)
+        )
+    );
 
     // Import/export sit below everything else.
     container.addActionRowComponents(
@@ -432,14 +440,14 @@ function formatEventAdvanced(guildId) {
         `createDiscordEvents: ${pick("createDiscordEvents", false)},`,
         `fetchRetryAttempts: ${pick("fetchRetryAttempts", "000")},`,
         `requestStaggerMs: ${pick("requestStaggerMs", "000")},`,
-        `maxPages: ${pick("maxPages", "000")},`
+        `maxPages: ${pick("maxPages", "000")}`
     ].join("\n");
 }
 
 function formatWikiMap(map) {
     return Object.entries(map || {})
-        .map(([id, wiki]) => `${id}: ${wiki},`)
-        .join("\n");
+        .map(([id, wiki]) => `${id}: ${wiki}`)
+        .join(",\n");
 }
 
 // Quotes bare keys and removes trailing commas outside of strings, so JS-style
@@ -495,15 +503,60 @@ function normalizeLooseJson(text) {
     return out;
 }
 
+// Quotes bare string values (leaves numbers, booleans, objects and arrays).
+function quoteBareValues(text) {
+    return String(text).split(/\r?\n/).map(line => {
+        const match = line.match(/^(\s*[A-Za-z0-9_$"-][^:]*:\s*)([^"{[].*?)(,?)(\s*)$/);
+        if (!match) return line;
+        const [, head, value, comma, tail] = match;
+        const trimmed = value.trim();
+        if (
+            !trimmed ||
+            trimmed.startsWith("{") ||
+            trimmed.startsWith("[") ||
+            /^-?\d+(\.\d+)?$/.test(trimmed) ||
+            /^(true|false|null)$/i.test(trimmed)
+        ) {
+            return line;
+        }
+        return `${head}"${trimmed}"${comma}${tail}`;
+    }).join("\n");
+}
+
 // Accepts a full JSON object or a bare fragment like
 //   "en": { ... },
 //   "zh": { ... }
-// Indentation, unquoted keys and trailing commas do not matter.
+// Indentation, unquoted keys/values and trailing commas do not matter.
+// Appends the closing brackets for a fragment that was pasted without them.
+function closeOpenBraces(text) {
+    const stack = [];
+    let inString = false;
+    let escaped = false;
+
+    for (const ch of String(text)) {
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+        }
+        if (ch === '"') inString = true;
+        else if (ch === "{" || ch === "[") stack.push(ch);
+        else if (ch === "}" || ch === "]") stack.pop();
+    }
+
+    return text + stack.reverse().map(open => (open === "{" ? "}" : "]")).join("");
+}
+
 function parseJsonFragment(raw) {
     const text = String(raw || "").trim();
-    const normalized = normalizeLooseJson(text);
+    // Strip a dangling comma from the end, normalize keys/values, and close
+    // any braces that the pasted fragment left open.
+    const normalized = closeOpenBraces(normalizeLooseJson(quoteBareValues(text)).replace(/,\s*$/, ""));
     const wrapped = normalized.startsWith("{") ? normalized : `{${normalized}}`;
-    const candidates = [text, wrapped];
+    // Normalize again after wrapping so a trailing comma before the closing
+    // brace is removed too.
+    const candidates = [text, normalized, normalizeLooseJson(wrapped)];
 
     let lastError = null;
     for (const candidate of candidates) {
@@ -537,11 +590,11 @@ function getExportableSections(guildId) {
 
 // Individual games for the Speedrun configuration modal.
 const SPEEDRUN_GAMES = [
-    { value: "sb64", label: "sb64", description: "SUPER BLOX 64 leaderboards", available: () => true },
-    { value: "sr", label: "sr", description: "Superstar Racers leaderboards", available: () => true },
-    { value: "abj", label: "abj", description: "A Block's Journey leaderboards", available: () => true },
-    { value: "utg", label: "utg", description: "untitled tag game leaderboards", available: guildId => isSpeedrunPresetAvailableInServer(guildId, "untitled-tag-game") },
-    { value: "ufg", label: "ufg", description: "untitled farming game leaderboards", available: guildId => isSpeedrunPresetAvailableInServer(guildId, "untitled-tag-game") }
+    { value: "sb64", label: "sb64", description: "SUPER BLOX 64 leaderboards" },
+    { value: "sr", label: "sr", description: "Superstar Racers leaderboards" },
+    { value: "abj", label: "abj", description: "A Block's Journey leaderboards" },
+    { value: "utg", label: "utg", description: "untitled tag game leaderboards" },
+    { value: "ufg", label: "ufg", description: "untitled farming game leaderboards" }
 ];
 
 function formatWikiKeyList(guildId) {
@@ -649,9 +702,7 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("Games shown in /speedrun").setCheckboxGroupComponent(
                 checkboxGroup({
                     id: "speedrunGames",
-                    options: SPEEDRUN_GAMES
-                        .filter(game => game.available(guild.id))
-                        .map(game => ({
+                    options: SPEEDRUN_GAMES.map(game => ({
                             label: game.label,
                             value: game.value,
                             description: game.description,
@@ -781,6 +832,12 @@ function buildModal(type, guild) {
                 textInput({ id: "advanced", value: formatEventAdvanced(guild.id), style: TextInputStyle.Paragraph })
             )
         );
+    } else if (type === "contribs") {
+        modal.setTitle("Contribs configuration").addLabelComponents(
+            new LabelBuilder().setLabel("Score emoji ID (empty = default)").setTextInputComponent(
+                textInput({ id: "contribsEmoji", value: getServerConfig(guild.id).contribsEmoji || "" })
+            )
+        );
     } else if (type === "cosmetic") {
         modal.setTitle("Cosmetic").addLabelComponents(
             new LabelBuilder().setLabel("Wiki key used for outfit lookups").setTextInputComponent(
@@ -902,7 +959,11 @@ function applyWikiMapValue(guildId, value, catalogue = getServerWikis(guildId)) 
 
 function applyNewWikis(guildId, raw, setDefault) {
     const parsedResult = parseJsonFragment(raw);
-    if (parsedResult.error) return { error: parsedResult.error };
+    if (parsedResult.error) {
+        // Give the submitted text back so it is not lost.
+        const preview = raw.length > 1200 ? `${raw.slice(0, 1200)}...` : raw;
+        return { error: `${parsedResult.error}\nYour input:\n\`\`\`\n${preview}\n\`\`\`` };
+    }
 
     const parsed = parsedResult.value;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -1061,7 +1122,7 @@ async function handleAdminModal(interaction) {
         registrationChanged = true;
     } else if (type === "speedrun") {
         const selected = interaction.fields.getCheckboxGroup("speedrunGames");
-        const available = SPEEDRUN_GAMES.filter(game => game.available(guildId)).map(game => game.value);
+        const available = SPEEDRUN_GAMES.map(game => game.value);
         const emojiId = interaction.fields.getTextInputValue("speedrunEmoji").trim();
         if (emojiId && !/^\d{17,20}$/.test(emojiId)) {
             errorMessage = "The emoji ID must be a numeric Discord emoji ID.";
@@ -1238,6 +1299,15 @@ async function handleAdminModal(interaction) {
                 else patch.roleId = String(advancedRole);
             }
             if (!errorMessage) saveOk = setServerOverrides(guildId, { eventTracker: patch });
+        }
+    } else if (type === "contribs") {
+        const emojiId = interaction.fields.getTextInputValue("contribsEmoji").trim();
+        if (emojiId && !/^\d{17,20}$/.test(emojiId)) {
+            errorMessage = "The emoji ID must be a numeric Discord emoji ID.";
+        } else if (emojiId && interaction.client?.emojis?.cache?.size && !interaction.client.emojis.cache.has(emojiId)) {
+            errorMessage = "The bot cannot see an emoji with that ID. Make sure it is from a server the bot is in.";
+        } else {
+            saveOk = setServerOverrides(guildId, { contribsEmoji: emojiId || null });
         }
     } else if (type === "cosmetic") {
         const key = interaction.fields.getTextInputValue("cosmeticWiki").trim().toLowerCase();

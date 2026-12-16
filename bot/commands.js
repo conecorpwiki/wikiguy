@@ -337,16 +337,16 @@ function isSpeedrunSubcommandEnabled(guildId, subcommand) {
 }
 
 // Keeps only the wiki choices this server enabled; hides the option when the
-// server has a single wiki (that wiki is used automatically).
-function applyWikiChoices(options, wikiChoices) {
+// server has a single wiki (that wiki is used automatically). Commands with
+// autocomplete show every wiki name as the user types.
+function applyWikiChoices(options, wikiChoices, useAutocomplete = true) {
     return (options || [])
         .filter(option => !(option.name === 'wiki' && wikiChoices.length <= 1))
         .map(option => {
             const copy = { ...option };
-            if (Array.isArray(option.options)) copy.options = applyWikiChoices(option.options, wikiChoices);
+            if (Array.isArray(option.options)) copy.options = applyWikiChoices(option.options, wikiChoices, useAutocomplete);
             if (option.name === 'wiki') {
-                if (wikiChoices.length > 25) {
-                    // Discord allows 25 static choices; switch to autocomplete.
+                if (useAutocomplete) {
                     copy.autocomplete = true;
                     delete copy.choices;
                 } else {
@@ -380,7 +380,7 @@ function buildGuildCommands(guildId) {
     for (const base of commands) {
         if (!getServerCommandEnabled(guildId, base.name)) continue;
         const command = structuredClone(base);
-        command.options = applyWikiChoices(command.options, wikiChoices);
+        command.options = applyWikiChoices(command.options, wikiChoices, command.name !== 'random');
         if (command.name === 'speedrun') {
             command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(guildId, option.name));
             // Discord rejects a command with no options left.
@@ -408,7 +408,7 @@ function buildDmCommands() {
         if (base.name === 'admin') continue;
         if (!getServerCommandEnabled(null, base.name)) continue;
         const command = structuredClone(base);
-        command.options = applyWikiChoices(command.options, wikiChoices);
+        command.options = applyWikiChoices(command.options, wikiChoices, command.name !== 'random');
         if (command.name === 'speedrun') {
             command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(null, option.name));
             if (command.options.length === 0) continue;

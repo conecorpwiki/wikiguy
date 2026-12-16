@@ -3,7 +3,7 @@ const { EMOJIS } = require("../config.js");
 const { getBotUserAgent } = require("../bot/name.js");
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 
-async function getContributionScores(wikiConfig, days = "7") {
+async function getContributionScores(wikiConfig, days = "7", emojiId = null) {
     try {
         const params = new URLSearchParams({
             action: "parse",
@@ -57,7 +57,8 @@ async function getContributionScores(wikiConfig, days = "7") {
             const paddedEdits = data.edits.padStart(maxEditLength, ' ');
             const usernamePath = encodeURIComponent(data.user.trim().replace(/\s+/g, "_"));
         
-            const scoreEmoji = EMOJIS?.contribs ? `<:playerpoint:${EMOJIS.contribs}> ` : "";
+            const scoreEmojiId = emojiId || EMOJIS?.contribs;
+            const scoreEmoji = scoreEmojiId ? `<:playerpoint:${scoreEmojiId}> ` : "";
             dataSummary += `${i + 1}. ${scoreEmoji}\`${paddedScore}\`    ✏️ \`${paddedEdits}\`    **[@${data.user}](${wikiConfig.articlePath}User:${usernamePath})**\n`;
         });
 
@@ -76,7 +77,7 @@ async function getContributionScores(wikiConfig, days = "7") {
     }
 }
 
-async function handleContribScoresRequest(request, { toggleContribScore, WIKIS, buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, wikiConfig: requestedWikiConfig = null, category = "7" }) {
+async function handleContribScoresRequest(request, { toggleContribScore, WIKIS, buildPageEmbed, botToAuthorMap, pruneMap, MessageFlags, wikiConfig: requestedWikiConfig = null, category = "7", emoji = null }) {
     if (!toggleContribScore) {
         await request.reply({ content: 'Contribution scores are currently disabled.', flags: MessageFlags.Ephemeral });
         return;
@@ -97,7 +98,7 @@ async function handleContribScoresRequest(request, { toggleContribScore, WIKIS, 
             const ephemeral = request.options.getBoolean('ephemeral');
             await request.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : {});
         }
-        const result = await getContributionScores(wikiConfig, category);
+        const result = await getContributionScores(wikiConfig, category, emoji);
         
         if (result.error) {
             if (isInteraction) return await request.editReply({ content: result.error });

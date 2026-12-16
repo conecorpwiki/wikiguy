@@ -92,6 +92,7 @@ const CONFIG_BACKUP = {
 //   features               - { featureName: true/false }
 //   speedrunPresets        - ["conecorp"] (a { presetName: true/false } map also works)
 //   speedrunEmoji          - custom emoji ID for /speedrun buttons
+//   contribsEmoji          - custom emoji ID for /contribs score lists
 //   trackerRoleId          - role pinged by the Roblox tracker in this server
 //   deletionChannelId      - deletion watcher channel (falls back to config.js)
 //   talkChannelId          - talk page watcher channel (falls back to config.js)

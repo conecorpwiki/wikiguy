@@ -29,6 +29,7 @@ const SHORT_KEYS = {
     tracker: "t",
     eventTracker: "e",
     cosmeticWiki: "ck",
+    contribsEmoji: "co",
     speedrunEmoji: "se",
     speedrunGames: "sg",
     removedWikis: "rw",
@@ -201,7 +202,7 @@ function sanitizeConfig(raw) {
         out.speedrunGames = [...new Set(raw.speedrunGames.filter(name => typeof name === "string" && SETTING_PATTERN.test(name)))].slice(0, 20);
     }
 
-    for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId", "speedrunEmoji"]) {
+    for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId", "speedrunEmoji", "contribsEmoji"]) {
         if (ID_PATTERN.test(String(raw[key] || ""))) out[key] = String(raw[key]);
     }
 

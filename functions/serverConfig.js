@@ -640,6 +640,12 @@ function getSpeedrunEmoji(guildId) {
     return config.speedrunEmoji || EMOJIS?.speedrun || null;
 }
 
+// Custom emoji shown in contribution score lists (falls back to config.js).
+function getContribsEmoji(guildId) {
+    const config = getServerConfig(guildId);
+    return config.contribsEmoji || EMOJIS?.contribs || null;
+}
+
 function isAdminUser(userId) {
     return ADMIN_USER_IDS.map(String).includes(String(userId));
 }
@@ -737,6 +743,7 @@ module.exports = {
     getServerProfile,
     getTrackerRoleId,
     getSpeedrunEmoji,
+    getContribsEmoji,
     isAdminUser,
     applyServerProfile,
     captureServerProfile
