@@ -567,21 +567,50 @@ function closeOpenBraces(text) {
     return text + stack.reverse().map(open => (open === "{" ? "}" : "]")).join("");
 }
 
+// Restores https:// for URL fields that were entered without a scheme.
+function restoreUrlSchemes(value) {
+    if (Array.isArray(value)) return value.map(restoreUrlSchemes);
+    if (!value || typeof value !== "object") return value;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+        if (["baseUrl", "apiEndpoint", "articlePath"].includes(key) &&
+            typeof item === "string" && item && !/^[a-z][a-z0-9+.-]*:\/\//i.test(item)) {
+            out[key] = `https://${item.replace(/^\/+/, "")}`;
+        } else {
+            out[key] = restoreUrlSchemes(item);
+        }
+    }
+    return out;
+}
+
 function parseJsonFragment(raw) {
-    // Smart quotes pasted from notes/Discord are normalized to plain quotes.
-    const text = String(raw || "").trim().replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
-    // Strip a dangling comma from the end, normalize keys/values, and close
-    // any braces that the pasted fragment left open.
-    const normalized = closeOpenBraces(normalizeLooseJson(quoteBareValues(text)).replace(/,\s*$/, ""));
-    const wrapped = normalized.startsWith("{") ? normalized : `{${normalized}}`;
-    // Normalize again after wrapping so a trailing comma before the closing
-    // brace is removed too.
-    const candidates = [text, normalized, normalizeLooseJson(wrapped)];
+    const text = String(raw || "").trim();
+
+    const prepare = source => {
+        const normalized = normalizeLooseJson(quoteBareValues(source)).replace(/,\s*$/, "");
+        const closed = closeOpenBraces(normalized);
+        const wrapped = closed.startsWith("{") ? closed : `{${closed}}`;
+        // Normalize again after wrapping so a trailing comma before the closing
+        // brace is removed too.
+        return normalizeLooseJson(wrapped);
+    };
+
+    const candidates = [];
+    const add = value => {
+        if (value && !candidates.includes(value)) candidates.push(value);
+    };
+
+    // The unmodified input is tried first, so smart quotes inside string
+    // contents are preserved. Quote normalization is only a fallback.
+    add(text);
+    add(prepare(text));
+    const smart = text.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+    if (smart !== text) add(prepare(smart));
 
     let lastError = null;
     for (const candidate of candidates) {
         try {
-            return { value: JSON.parse(candidate) };
+            return { value: restoreUrlSchemes(JSON.parse(candidate)) };
         } catch (error) {
             lastError = error;
         }
@@ -1282,8 +1311,10 @@ async function handleAdminModal(interaction) {
         const selectedIds = [...(selectedChannels?.keys?.() || [])];
 
         // Only rewrite routes when the universe field was edited; otherwise keep
-        // each channel's own list (the prefill is a union of them).
-        const universesChanged = rawUniverses !== formatDistributionUniverses(knownDistribution);
+        // each channel's own list (the prefill is a union of them, capped at
+        // the text input limit).
+        const displayedUniverses = formatDistributionUniverses(knownDistribution).slice(0, 4000);
+        const universesChanged = rawUniverses !== displayedUniverses;
         const distribution = {};
         for (const channelId of selectedIds) {
             const isExisting = knownDistribution[channelId] !== undefined;
@@ -1713,15 +1744,22 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId === `${RESET_ID}:confirm`) {
         if (!hasAdminAccess(interaction)) return true;
+        // Acknowledge this interaction before the remote calls.
+        await interaction.deferUpdate().catch(() => {});
         if (!resetServerOverrides(interaction.guildId)) {
-            return interaction.reply({ content: "Could not save your settings. Please try again later.", flags: MessageFlags.Ephemeral }).then(() => true).catch(() => true);
+            return interaction.followUp({ content: "Could not save your settings. Please try again later.", flags: MessageFlags.Ephemeral }).then(() => true).catch(() => true);
         }
-        await syncGuildCommandsOrReport(interaction.guild);
-        await applyServerProfile(interaction.guild, ["name", "bio", "pfp", "banner"]).catch(error =>
-            console.warn("Failed to apply server profile:", error.message)
-        );
+        const notes = ["Reset to config.js defaults."];
+        const syncWarning = await syncGuildCommandsOrReport(interaction.guild);
+        if (syncWarning) notes.push(syncWarning);
+        try {
+            await applyServerProfile(interaction.guild, ["name", "bio", "pfp", "banner"]);
+        } catch (error) {
+            console.warn("Failed to apply server profile:", error.message);
+            notes.push(`Could not apply the default profile: ${error.message}`);
+        }
         // Replace the confirmation with the panel built from the reset values.
-        return interaction.update(buildPanelPayload(interaction.guild)).then(() => true).catch(() => true);
+        return interaction.editReply(buildPanelPayload(interaction.guild, { note: notes.join(" ") })).then(() => true).catch(() => true);
     }
 
     return false;

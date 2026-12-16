@@ -59,6 +59,8 @@ const botToAuthorMap = new Map();
 const SINGLE_WIKI_KEY = Object.keys(WIKIS).length === 1 ? Object.keys(WIKIS)[0] : null;
 
 function isContribScoreEnabled(guildId) {
+    // DMs have no server configuration, and /contribs is registered there.
+    if (!guildId) return true;
     return getServerCommandEnabled(guildId, 'contribs');
 }
 
@@ -108,11 +110,35 @@ function getRequestedUrlOption(interaction) {
     }
 }
 
+function isPublicHostname(host) {
+    const lower = String(host || "").toLowerCase();
+    if (!lower || lower === "localhost" || lower.endsWith(".localhost") ||
+        lower.endsWith(".local") || lower.endsWith(".internal")) return false;
+
+    const ipv4 = lower.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+        const [a, b] = ipv4.slice(1).map(Number);
+        if (a === 0 || a === 10 || a === 127) return false;
+        if (a === 169 && b === 254) return false;
+        if (a === 172 && b >= 16 && b <= 31) return false;
+        if (a === 192 && b === 168) return false;
+        if (a === 100 && b >= 64 && b <= 127) return false;
+    }
+
+    if (lower.startsWith("[") || lower.includes(":")) {
+        const bare = lower.replace(/^\[|\]$/g, "");
+        if (bare === "::1" || bare.startsWith("fc") || bare.startsWith("fd") || bare.startsWith("fe80")) return false;
+    }
+    return true;
+}
+
 // DMs (and private channels) take a wiki URL instead of a preset key.
 function wikiFromUrl(rawUrl) {
     const cleaned = String(rawUrl || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
     const host = cleaned.split("/")[0].toLowerCase();
     if (!host) return null;
+    // Only public destinations are allowed for URL-derived wikis.
+    if (!isPublicHostname(host)) return null;
 
     const match = Object.values(WIKIS).find(wiki => {
         try {
@@ -726,7 +752,7 @@ async function handleInteraction(interaction) {
     if (await handleAdminInteraction(interaction)) return;
     if (await handleUploadInteraction(interaction)) return;
 
-    if (interaction.isCommand() && !getServerCommandEnabled(interaction.guildId, interaction.commandName)) {
+    if (interaction.isCommand() && interaction.inGuild() && !getServerCommandEnabled(interaction.guildId, interaction.commandName)) {
         return interaction.reply({ content: 'This command is currently disabled in this server.', flags: MessageFlags.Ephemeral }).catch(() => {});
     }
 

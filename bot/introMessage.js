@@ -21,13 +21,29 @@ function loadState() {
     }
 }
 
-function saveState(state) {
+function saveState(record) {
     try {
         fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-        fs.writeFileSync(STATE_PATH, `${JSON.stringify(state, null, 2)}\n`);
+        // Merge into the latest file so a concurrent welcome send is not lost.
+        const current = loadState();
+        Object.assign(current, record);
+        fs.writeFileSync(STATE_PATH, `${JSON.stringify(current, null, 2)}\n`);
     } catch (error) {
         console.warn("introMessage: could not save state:", error.message);
     }
+}
+
+// One welcome at a time per inviter, so overlapping joins cannot duplicate DMs.
+const pendingSends = new Map();
+
+function withUserLock(userId, task) {
+    const previous = pendingSends.get(userId) || Promise.resolve();
+    const next = previous.catch(() => {}).then(task);
+    pendingSends.set(userId, next);
+    next.finally(() => {
+        if (pendingSends.get(userId) === next) pendingSends.delete(userId);
+    }).catch(() => {});
+    return next;
 }
 
 async function findInviterId(guild) {
@@ -64,7 +80,10 @@ function buildIntroPayload(botName, applicationId, adminCommandId) {
 async function sendIntroMessage(client, guild, adminCommandId = null) {
     const inviterId = await findInviterId(guild);
     if (!inviterId) return null;
+    return withUserLock(inviterId, () => deliverIntro(client, inviterId, adminCommandId));
+}
 
+async function deliverIntro(client, inviterId, adminCommandId) {
     const user = await client.users.fetch(inviterId).catch(() => null);
     if (!user) return null;
 
@@ -92,8 +111,7 @@ async function sendIntroMessage(client, guild, adminCommandId = null) {
 
     try {
         const message = await dm.send(payload);
-        state[inviterId] = { channelId: dm.id, messageId: message.id };
-        saveState(state);
+        saveState({ [inviterId]: { channelId: dm.id, messageId: message.id } });
         return message;
     } catch {
         // DMs blocked: leave it.

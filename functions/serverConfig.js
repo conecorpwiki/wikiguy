@@ -79,12 +79,16 @@ function readJson(file) {
 // overwritten with a stale in-memory copy.
 function readSavedFromDisk() {
     try {
-        if (!fs.existsSync(STATE_PATH)) return {};
+        if (!fs.existsSync(STATE_PATH)) {
+            // Never let a missing file turn a write into an empty configuration.
+            return Object.keys(saved).length > 0 ? structuredClone(saved) : {};
+        }
         const parsed = readJson(STATE_PATH);
         return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
     } catch (error) {
         console.warn("Could not read data/server-config.json, using memory:", error.message);
-        return { ...saved };
+        // Deep clone so a failed mutation cannot alter the saved snapshot.
+        return structuredClone(saved);
     }
 }
 
