@@ -38,6 +38,7 @@ const {
     getEventTrackerConfig,
     getWatcherInterval,
     getTalkWikis,
+    getDeletionWiki,
     setCustomWiki,
     removeWiki,
     getRemovedWikiKeys,
@@ -261,8 +262,11 @@ function buildPanel(guild, note = null) {
     if (getServerCommandEnabled(guild.id, "upload")) {
         extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}upload`).setLabel("Upload").setEmoji("📎").setStyle(ButtonStyle.Secondary));
     }
-    if (getServerFeature(guild.id, "talkWatch") || getServerFeature(guild.id, "deletionWatch")) {
-        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}watchers`).setLabel("Watcher").setEmoji("👀").setStyle(ButtonStyle.Secondary));
+    if (getServerFeature(guild.id, "talkWatch")) {
+        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}talkwatcher`).setLabel("Talk watcher").setEmoji("💬").setStyle(ButtonStyle.Secondary));
+    }
+    if (getServerFeature(guild.id, "deletionWatch")) {
+        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}deletionwatcher`).setLabel("Deletion watcher").setEmoji("🗑️").setStyle(ButtonStyle.Secondary));
     }
     if (extraRow.length > 0) {
         container.addActionRowComponents(new ActionRowBuilder().addComponents(extraRow));
@@ -769,16 +773,8 @@ function buildModal(type, guild) {
                 textInput({ id: "speedrunEmoji", value: getServerConfig(guild.id).speedrunEmoji || "" })
             )
         );
-    } else if (type === "watchers") {
-        const watcherLabels = [
-            new LabelBuilder().setLabel("Deletion watcher channel").setChannelSelectMenuComponent(
-                new ChannelSelectMenuBuilder()
-                    .setCustomId("deletionChannel")
-                    .setMinValues(0)
-                    .setMaxValues(1)
-                    .setRequired(false)
-                    .setDefaultChannels(...(getWatcherChannel(guild.id, "deletion") ? [getWatcherChannel(guild.id, "deletion")] : []))
-            ),
+    } else if (type === "talkwatcher") {
+        const talkLabels = [
             new LabelBuilder().setLabel("Talk page watcher channel").setChannelSelectMenuComponent(
                 new ChannelSelectMenuBuilder()
                     .setCustomId("talkChannel")
@@ -787,16 +783,13 @@ function buildModal(type, guild) {
                     .setRequired(false)
                     .setDefaultChannels(...(getWatcherChannel(guild.id, "talk") ? [getWatcherChannel(guild.id, "talk")] : []))
             ),
-            new LabelBuilder().setLabel("Deletion check interval (minutes)").setTextInputComponent(
-                textInput({ id: "deletionIntervalMinutes", value: minutesValue(getWatcherInterval(guild.id, "deletion")) })
-            ),
             new LabelBuilder().setLabel("Talk check interval (minutes)").setTextInputComponent(
                 textInput({ id: "talkIntervalMinutes", value: minutesValue(getWatcherInterval(guild.id, "talk")) })
             )
         ];
         // A select needs at least one option.
         if (Object.keys(catalogue).length > 0) {
-            watcherLabels.push(
+            talkLabels.push(
                 new LabelBuilder().setLabel("Talk pages to watch").setStringSelectMenuComponent(
                     new StringSelectMenuBuilder()
                         .setCustomId("talkWikis")
@@ -812,7 +805,40 @@ function buildModal(type, guild) {
                 )
             );
         }
-        modal.setTitle("Watcher").addLabelComponents(watcherLabels);
+        modal.setTitle("Talk watcher").addLabelComponents(talkLabels);
+    } else if (type === "deletionwatcher") {
+        const deletionLabels = [
+            new LabelBuilder().setLabel("Deletion watcher channel").setChannelSelectMenuComponent(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId("deletionChannel")
+                    .setMinValues(0)
+                    .setMaxValues(1)
+                    .setRequired(false)
+                    .setDefaultChannels(...(getWatcherChannel(guild.id, "deletion") ? [getWatcherChannel(guild.id, "deletion")] : []))
+            ),
+            new LabelBuilder().setLabel("Deletion check interval (minutes)").setTextInputComponent(
+                textInput({ id: "deletionIntervalMinutes", value: minutesValue(getWatcherInterval(guild.id, "deletion")) })
+            )
+        ];
+        if (Object.keys(catalogue).length > 0) {
+            const currentDeletionWiki = resolveWikiKey(guild.id, getDeletionWiki(guild.id));
+            deletionLabels.push(
+                new LabelBuilder().setLabel("Wiki to watch").setStringSelectMenuComponent(
+                    new StringSelectMenuBuilder()
+                        .setCustomId("deletionWiki")
+                        .setPlaceholder("Pick a wiki")
+                        .setMinValues(0)
+                        .setMaxValues(1)
+                        .setRequired(false)
+                        .addOptions(Object.entries(catalogue).slice(0, 25).map(([key, wiki]) => ({
+                            label: String(wiki.name).slice(0, 100),
+                            value: key,
+                            default: key === currentDeletionWiki
+                        })))
+                )
+            );
+        }
+        modal.setTitle("Deletion watcher").addLabelComponents(deletionLabels);
     } else if (type === "upload") {
         const upload = getUploadConfig();
         modal.setTitle("Upload").addLabelComponents(
@@ -1309,23 +1335,34 @@ async function handleAdminModal(interaction) {
             });
             registrationChanged = true;
         }
-    } else if (type === "watchers") {
-        const deletionChannel = interaction.fields.getSelectedChannels("deletionChannel", false)?.first?.() || null;
+    } else if (type === "talkwatcher") {
         const talkChannel = interaction.fields.getSelectedChannels("talkChannel", false)?.first?.() || null;
-        const deletionInterval = Number(interaction.fields.getTextInputValue("deletionIntervalMinutes"));
         const talkInterval = Number(interaction.fields.getTextInputValue("talkIntervalMinutes"));
         const talkWikis = interaction.fields.getStringSelectValues("talkWikis");
-        if (!(deletionInterval > 0) || !(talkInterval > 0)) {
-            errorMessage = "Check intervals must be positive numbers of minutes.";
-        } else if (deletionInterval > MAX_INTERVAL_MINUTES || talkInterval > MAX_INTERVAL_MINUTES) {
-            errorMessage = `Check intervals must be at most ${MAX_INTERVAL_MINUTES} minutes.`;
+        if (!(talkInterval > 0)) {
+            errorMessage = "The check interval must be a positive number of minutes.";
+        } else if (talkInterval > MAX_INTERVAL_MINUTES) {
+            errorMessage = `The check interval must be at most ${MAX_INTERVAL_MINUTES} minutes.`;
+        } else {
+            saveOk = setServerOverrides(guildId, {
+                talkChannelId: talkChannel?.id || null,
+                talkCheckIntervalMs: talkInterval * 60000,
+                talkWikis: talkWikis.length > 0 ? talkWikis : null
+            });
+        }
+    } else if (type === "deletionwatcher") {
+        const deletionChannel = interaction.fields.getSelectedChannels("deletionChannel", false)?.first?.() || null;
+        const deletionInterval = Number(interaction.fields.getTextInputValue("deletionIntervalMinutes"));
+        const deletionWiki = interaction.fields.getStringSelectValues("deletionWiki")[0] || null;
+        if (!(deletionInterval > 0)) {
+            errorMessage = "The check interval must be a positive number of minutes.";
+        } else if (deletionInterval > MAX_INTERVAL_MINUTES) {
+            errorMessage = `The check interval must be at most ${MAX_INTERVAL_MINUTES} minutes.`;
         } else {
             saveOk = setServerOverrides(guildId, {
                 deletionChannelId: deletionChannel?.id || null,
-                talkChannelId: talkChannel?.id || null,
                 deletionCheckIntervalMs: deletionInterval * 60000,
-                talkCheckIntervalMs: talkInterval * 60000,
-                talkWikis: talkWikis.length > 0 ? talkWikis : null
+                deletionWiki: deletionWiki || null
             });
         }
     } else if (type === "upload") {

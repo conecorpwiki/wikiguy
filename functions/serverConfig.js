@@ -15,6 +15,7 @@ const {
     CONFIG_BACKUP,
     DELETION_CHANNEL_ID,
     DELETION_CHECK_INTERVAL_MS,
+    DELETION_WIKI,
     TALK_CHANNEL_ID,
     TALK_CHECK_INTERVAL_MS,
     TALK_WIKI,
@@ -631,10 +632,15 @@ function getWatcherInterval(guildId, kind) {
     return config[key] || (kind === "talk" ? TALK_CHECK_INTERVAL_MS : DELETION_CHECK_INTERVAL_MS);
 }
 
+// Wiki the deletion watcher reads (config.js default, overridable per server).
+function getDeletionWiki(guildId) {
+    const config = getServerConfig(guildId);
+    return config.deletionWiki || DELETION_WIKI;
+}
+
 // Wikis the talk page watcher monitors. Empty selection falls back to the
 // server's default wiki.
-function getTalkWikis(guildId) {
-    const config = getServerConfig(guildId);
+function getTalkWikis(guildId) {    const config = getServerConfig(guildId);
     const catalogue = getServerWikis(guildId);
     const selected = Array.isArray(config.talkWikis)
         ? config.talkWikis.filter(key => catalogue[key])
@@ -848,6 +854,7 @@ module.exports = {
     getEventTrackerConfig,
     getWatcherInterval,
     getTalkWikis,
+    getDeletionWiki,
     isWikiEnabled,
     getDefaultWikiKey,
     getServerProfile,

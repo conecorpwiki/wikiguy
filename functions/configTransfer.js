@@ -30,6 +30,7 @@ const SHORT_KEYS = {
     eventTracker: "e",
     cosmeticWiki: "ck",
     contribsEmoji: "co",
+    deletionWiki: "dw",
     speedrunEmoji: "se",
     speedrunGames: "sg",
     removedWikis: "rw",
@@ -208,6 +209,9 @@ function sanitizeConfig(raw) {
 
     if (typeof raw.cosmeticWiki === "string" && KEY_PATTERN.test(raw.cosmeticWiki)) {
         out.cosmeticWiki = raw.cosmeticWiki;
+    }
+    if (typeof raw.deletionWiki === "string" && KEY_PATTERN.test(raw.deletionWiki)) {
+        out.deletionWiki = raw.deletionWiki;
     }
 
     const toNumber = (value, min, max) => {

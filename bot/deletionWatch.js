@@ -36,7 +36,7 @@ const path = require("path");
 const cheerio = require("cheerio");
 
 const { fetch } = require("../functions/utils.js");
-const { getServerWiki, getWatcherChannel, getWatcherInterval } = require("../functions/serverConfig.js");
+const { getServerWiki, getWatcherChannel, getWatcherInterval, getDeletionWiki } = require("../functions/serverConfig.js");
 const { resolveStateFile } = require("../functions/monitorState.js");
 const { getBotName } = require("./name.js");
 const { MessageFlags, ChannelType } = require("discord.js");
@@ -68,10 +68,19 @@ function buildRemainingSummary(count) {
 
 const getBotUserAgent = () => `${getBotName()} Discord bot`;
 
+let warnedMissingWiki = false;
+
 function getDefaultWiki() {
-    const configured = getServerWiki(UPLOAD?.guildId, DELETION_WIKI);
-    if (configured) return configured;
-    console.error(`deletionWatch: wiki key "${DELETION_WIKI}" is not available in this server's wiki catalogue.`);
+    const wikiKey = getDeletionWiki(UPLOAD?.guildId);
+    const configured = getServerWiki(UPLOAD?.guildId, wikiKey);
+    if (configured) {
+        warnedMissingWiki = false;
+        return configured;
+    }
+    if (!warnedMissingWiki) {
+        warnedMissingWiki = true;
+        console.error(`deletionWatch: wiki "${wikiKey}" is not in this server's wiki catalogue; pick one in /setup or add it.`);
+    }
     return null;
 }
 

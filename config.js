@@ -95,6 +95,7 @@ const CONFIG_BACKUP = {
 //   contribsEmoji          - custom emoji ID for /contribs score lists
 //   trackerRoleId          - role pinged by the Roblox tracker in this server
 //   deletionChannelId      - deletion watcher channel (falls back to config.js)
+//   deletionWiki           - wiki the deletion watcher reads (falls back to DELETION_WIKI)
 //   talkChannelId          - talk page watcher channel (falls back to config.js)
 const editMe = {
     default: {
