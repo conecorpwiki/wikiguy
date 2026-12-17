@@ -47,9 +47,8 @@ function isLegacyRecord(record) {
 
 function isConfigured() {
     const games = getGames();
-    const roleId = getTrackerConfig().roleId;
-    return Boolean(roleId) && !roleId.startsWith("DISCORD_") &&
-        games.length > 0 &&
+    // A ping role is optional: without one the tracker posts without pings.
+    return games.length > 0 &&
         games.every(game =>
             game.channelId && !game.channelId.startsWith("DISCORD_") &&
             game.universeId && !game.universeId.startsWith("ROBLOX_")
@@ -57,17 +56,18 @@ function isConfigured() {
 }
 
 // Distribution entries are a universe ID string or an object:
-//   { "universeId": "123", "update": true, "visit": true, "ping": false,
-//     "frequency": 1000000 }
-// update/visit default to true; ping pings updates, and visits too when true.
+//   { "universeId": "123", "update": true, "visit": true,
+//     "updatePing": true, "visitPing": false, "frequency": 1000000 }
+// update/visit default to true; pings default to update-only. A legacy "ping"
+// key applies to both.
 function normalizeGame(channelId, entry) {
     const isObject = entry && typeof entry === "object";
     const universeId = isObject ? (entry.universeId || entry.id) : entry;
     return {
         channelId: String(channelId),
         universeId: String(universeId || ""),
-        ping: isObject ? entry.ping !== false : true,
-        visitPing: isObject ? entry.ping === true : false,
+        updatePing: isObject ? (entry.updatePing ?? entry.ping) !== false : true,
+        visitPing: isObject ? (entry.visitPing ?? entry.ping) === true : false,
         announceUpdates: isObject ? entry.update !== false : true,
         announceVisits: isObject ? entry.visit !== false : true,
         frequency: isObject && Number(entry.frequency) > 0 ? Number(entry.frequency) : null
@@ -173,7 +173,7 @@ async function flushUpdateBatch(channel, record, now, canPing = true, settings =
 }
 
 async function checkTracker(client, game) {
-    const { universeId, channelId, ping = true, visitPing = false, announceUpdates = true, announceVisits = true, frequency: gameFrequency } = game;
+    const { universeId, channelId, updatePing = true, visitPing = false, announceUpdates = true, announceVisits = true, frequency: gameFrequency } = game;
     if (activeChecks.has(universeId)) return;
     activeChecks.add(universeId);
 
@@ -243,9 +243,10 @@ async function checkTracker(client, game) {
             }
         }
 
-        // Trackers only run when this server enabled the visit tracker in /admin.
+        // Trackers only run when this server enabled the visit tracker in /setup.
         if (!getServerFeature(channel.guildId, 'visitTracker')) return;
         const settings = getTrackerConfig(channel.guildId);
+        const pingRoleId = getTrackerRoleId(channel.guildId);
 
         if (record.name !== gameName) {
             record.name = gameName;
@@ -300,7 +301,7 @@ async function checkTracker(client, game) {
         }
 
         if (Array.isArray(record.pendingUpdates) && record.pendingUpdates.length > 0) {
-            if (await flushUpdateBatch(channel, record, Date.now(), ping && announceUpdates, settings)) hasChanges = true;
+            if (await flushUpdateBatch(channel, record, Date.now(), updatePing && Boolean(pingRoleId) && announceUpdates, settings)) hasChanges = true;
         }
 
         if (subplaceUpdates.length > 0) {
@@ -324,7 +325,8 @@ async function checkTracker(client, game) {
                 record.lastVisit = nextMilestone;
                 hasChanges = true;
                 if (announceVisits) {
-                    const roleId = visitPing ? getTrackerRoleId(channel.guildId) : null;
+                    // No role configured means no pings at all.
+                    const roleId = visitPing && pingRoleId ? pingRoleId : null;
                     await channel.send(`${roleId ? `<@&${roleId}> ` : ""}**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);
                 }
             }

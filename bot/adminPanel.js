@@ -942,7 +942,7 @@ function buildModal(type, guild) {
                     .setRequired(false)
                     .setDefaultChannels(...selectedChannels.slice(0, 5))
             ),
-            new LabelBuilder().setLabel("Ping role").setRoleSelectMenuComponent(
+            new LabelBuilder().setLabel("Ping role").setDescription("No role means no pings at all").setRoleSelectMenuComponent(
                 new RoleSelectMenuBuilder()
                     .setCustomId("role")
                     .setMinValues(0)
@@ -953,10 +953,10 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("Visit milestone interval").setTextInputComponent(
                 textInput({ id: "frequency", value: String(tracker.frequency || "") })
             ),
-            new LabelBuilder().setLabel("Ping again after (hours)").setTextInputComponent(
+            new LabelBuilder().setLabel("Ping again after (hours)").setDescription("Quiet period before a single update can ping again (0 = always)").setTextInputComponent(
                 textInput({ id: "pingAfterHours", value: String(Math.round((tracker.updatePingAfterMs || 0) / 3600000)) })
             ),
-            new LabelBuilder().setLabel("Universes (JSON)").setDescription("\"id\" or {universeId, update, visit, ping, frequency}; ping pings updates, and visits when true").setTextInputComponent(
+            new LabelBuilder().setLabel("Universes (JSON)").setDescription("\"id\" or {universeId, update, visit, updatePing, visitPing, frequency}").setTextInputComponent(
                 textInput({ id: "universes", value: formatDistributionUniverses(tracker.distribution), style: TextInputStyle.Paragraph })
             )
         );

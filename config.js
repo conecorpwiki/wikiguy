@@ -146,7 +146,6 @@ const COSMETIC = {
 // tracker announcements and Discord scheduled events to that server.
 const TRACKER = {
     guildId: "996487363624710356",
-    roleId: "1360880411114209340",
     distribution: {
         // derik's games
         "1061009952199692410": [
