@@ -157,7 +157,8 @@ function getAvailableCommands(guildId) {
 // preset controls are hidden while it is off.
 function getModalCommands(guildId) {
     return getAvailableCommands(guildId)
-        .filter(name => name !== "upload" || getServerFeature(guildId, "uploads"));
+        .filter(name => name !== "upload" || getServerFeature(guildId, "uploads"))
+        .filter(name => name !== "contribs" || getServerFeature(guildId, "contributionScores"));
 }
 
 function getAvailableFeatures(guildId) {
@@ -266,15 +267,16 @@ function buildPanel(guild, note = null) {
         configOptions.push({ label: "Cosmetic", value: "cosmetic", description: "Configure outfit lookups; for the untitled tag game wiki", emoji: "👕" });
     }
     if (getServerFeature(guild.id, "visitTracker")) {
-        configOptions.push({ label: "Visit tracker", value: "tracker", description: "Configure visit milestones & update tracker", emoji: "🎮" });
+        configOptions.push({ label: "Visit tracker", value: "tracker", description: "Visit milestones, frequency and universes", emoji: "🎮" });
+        configOptions.push({ label: "Update tracker", value: "updatetracker", description: "Update announcements, pings and channels", emoji: "🔄" });
     }
     if (getServerFeature(guild.id, "eventTracker")) {
         configOptions.push({ label: "Event tracker", value: "eventtracker", description: "Configure game events tracker", emoji: "📅" });
     }
-    configOptions.push(
-        { label: "Contribs", value: "contribs", description: "Configure the contribution score leaderboard", emoji: "📊" },
-        { label: "Permissions", value: "permissions", description: "Configure permissions for specific actions", emoji: "🔐" }
-    );
+    if (getServerFeature(guild.id, "contributionScores")) {
+        configOptions.push({ label: "Contribs", value: "contribs", description: "Configure the contribution score leaderboard", emoji: "📊" });
+    }
+    configOptions.push({ label: "Permissions", value: "permissions", description: "Configure permissions for specific actions", emoji: "🔐" });
     if (getServerCommandEnabled(guild.id, "upload")) {
         configOptions.push({ label: "Upload", value: "upload", description: "Configure file uploads for the DOORS Wiki", emoji: "📎" });
     }
@@ -752,17 +754,107 @@ function minutesValue(ms) {
     return String(Number.isFinite(value) ? Number(value.toFixed(2)) : 0);
 }
 
-function formatDistributionUniverses(distribution) {
+function toEntryList(universes) {
+    if (universes === undefined || universes === null) return [];
+    return Array.isArray(universes) ? universes : [universes];
+}
+
+function entryUniverseId(entry) {
+    return String(entry && typeof entry === "object" ? (entry.universeId || entry.id || "") : entry);
+}
+
+function entryObject(entry) {
+    return entry && typeof entry === "object" ? { ...entry } : { universeId: String(entry) };
+}
+
+// Prefill for one aspect of the tracker entries.
+function formatTrackerAspect(distribution, aspect) {
     const entries = new Map();
     for (const universes of Object.values(distribution || {})) {
-        for (const entry of (Array.isArray(universes) ? universes : [universes])) {
-            const universeId = String(entry && typeof entry === "object" ? entry.universeId : entry);
+        for (const entry of toEntryList(universes)) {
+            const universeId = entryUniverseId(entry);
             if (!universeId || entries.has(universeId)) continue;
-            entries.set(universeId, entry && typeof entry === "object" ? entry : universeId);
+            const object = entryObject(entry);
+            const out = { universeId };
+            if (aspect === "visit") {
+                if (object.visitSet === false) out.visitSet = false;
+                if (object.visitPing === true) out.visitPing = true;
+                if (Number(object.frequency) > 0) out.frequency = Number(object.frequency);
+            } else {
+                if (object.updateSet === false) out.updateSet = false;
+                if (object.updatePing === false) out.updatePing = false;
+            }
+            entries.set(universeId, Object.keys(out).length === 1 ? universeId : out);
         }
     }
     // Multiline so the entries are easy to edit.
-    return JSON.stringify([...entries.values()], null, 4);
+    return JSON.stringify([...entries.values()], null, 2);
+}
+
+function parseTrackerEntries(raw) {
+    let input = [];
+    if (raw) {
+        try {
+            const parsed = JSON.parse(normalizeLooseJson(raw));
+            input = Array.isArray(parsed) ? parsed : [parsed];
+        } catch {
+            // Plain comma separated IDs still work.
+            input = raw.split(/[,\s]+/).filter(Boolean);
+        }
+    }
+
+    const entries = [];
+    for (const item of input) {
+        const object = entryObject(item);
+        const universeId = entryUniverseId(object);
+        if (!/^\d+$/.test(universeId)) {
+            return { error: `Invalid universe \`${String(universeId).slice(0, 40)}\`.` };
+        }
+        entries.push({ ...object, universeId });
+    }
+    return { entries };
+}
+
+// Merges one aspect (visit/update) into each selected channel's entries. Entries
+// left out of the submitted list are disabled for that aspect; the other
+// aspect is never touched.
+function applyTrackerAspect(guildId, selectedIds, entries, aspect) {
+    const knownDistribution = getTrackerConfig(guildId).distribution || {};
+    const submitted = entries.length > 0
+        ? new Map(entries.map(entry => [entry.universeId, entry]))
+        : null;
+    const distribution = {};
+
+    for (const channelId of selectedIds) {
+        const byId = new Map(toEntryList(knownDistribution[channelId]).map(entry => {
+            const object = entryObject(entry);
+            return [entryUniverseId(object), object];
+        }));
+
+        if (submitted) {
+            for (const [universeId, entry] of submitted) {
+                const current = byId.get(universeId) || { universeId };
+                const next = { ...current, universeId };
+                if (aspect === "visit") {
+                    next.visitSet = entry.visitSet !== false;
+                    next.visitPing = entry.visitPing === true;
+                    if (Number(entry.frequency) > 0) next.frequency = Number(entry.frequency);
+                } else {
+                    next.updateSet = entry.updateSet !== false;
+                    next.updatePing = entry.updatePing !== false;
+                }
+                byId.set(universeId, next);
+            }
+            for (const [universeId, entry] of byId) {
+                if (submitted.has(universeId)) continue;
+                if (aspect === "visit") entry.visitSet = false;
+                else entry.updateSet = false;
+            }
+        }
+
+        distribution[channelId] = [...byId.values()];
+    }
+    return distribution;
 }
 
 function checkboxGroup({ id, options }) {
@@ -932,8 +1024,27 @@ function buildModal(type, guild) {
     } else if (type === "tracker") {
         const tracker = getTrackerConfig(guild.id);
         const selectedChannels = Object.keys(tracker.distribution || {});
+        modal.setTitle("Visit tracker").addLabelComponents(
+            new LabelBuilder().setLabel("Channels").setChannelSelectMenuComponent(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId("channels")
+                    .setMinValues(0)
+                    .setMaxValues(5)
+                    .setRequired(false)
+                    .setDefaultChannels(...selectedChannels.slice(0, 5))
+            ),
+            new LabelBuilder().setLabel("Visit milestone interval").setTextInputComponent(
+                textInput({ id: "frequency", value: String(tracker.frequency || "") })
+            ),
+            new LabelBuilder().setLabel("Universes (JSON)").setDescription("\"id\" or {\"universeId\", visitSet, visitPing, frequency}").setTextInputComponent(
+                textInput({ id: "universes", value: formatTrackerAspect(tracker.distribution, "visit"), style: TextInputStyle.Paragraph })
+            )
+        );
+    } else if (type === "updatetracker") {
+        const tracker = getTrackerConfig(guild.id);
+        const selectedChannels = Object.keys(tracker.distribution || {});
         const trackerRoleId = getServerConfig(guild.id).trackerRoleId || "";
-        modal.setTitle("Tracker").addLabelComponents(
+        modal.setTitle("Update tracker").addLabelComponents(
             new LabelBuilder().setLabel("Channels").setChannelSelectMenuComponent(
                 new ChannelSelectMenuBuilder()
                     .setCustomId("channels")
@@ -950,14 +1061,11 @@ function buildModal(type, guild) {
                     .setRequired(false)
                     .setDefaultRoles(...(trackerRoleId ? [trackerRoleId] : []))
             ),
-            new LabelBuilder().setLabel("Visit milestone interval").setTextInputComponent(
-                textInput({ id: "frequency", value: String(tracker.frequency || "") })
-            ),
             new LabelBuilder().setLabel("Ping again after (hours)").setDescription("Quiet period before a single update can ping again (0 = always)").setTextInputComponent(
                 textInput({ id: "pingAfterHours", value: String(Math.round((tracker.updatePingAfterMs || 0) / 3600000)) })
             ),
-            new LabelBuilder().setLabel("Universes (JSON)").setDescription("\"id\" or {\"universeId\", updateSet, visitSet, updatePing, visitPing, frequency (optional)}").setTextInputComponent(
-                textInput({ id: "universes", value: formatDistributionUniverses(tracker.distribution), style: TextInputStyle.Paragraph })
+            new LabelBuilder().setLabel("Universes (JSON)").setDescription("\"id\" or {\"universeId\", updateSet, updatePing}").setTextInputComponent(
+                textInput({ id: "universes", value: formatTrackerAspect(tracker.distribution, "update"), style: TextInputStyle.Paragraph })
             )
         );
     } else if (type === "eventtracker") {
@@ -1604,87 +1712,43 @@ async function handleAdminModal(interaction) {
         }
     } else if (type === "tracker") {
         const frequency = Number(interaction.fields.getTextInputValue("frequency"));
+        const selectedChannels = interaction.fields.getSelectedChannels("channels", false);
+        const selectedIds = [...(selectedChannels?.keys?.() || [])];
+        const parsed = parseTrackerEntries(interaction.fields.getTextInputValue("universes").trim());
+
+        if (parsed.error) {
+            errorMessage = parsed.error;
+        } else if (!(frequency > 0)) {
+            errorMessage = "The visit milestone interval must be positive.";
+        } else {
+            const distribution = applyTrackerAspect(guildId, selectedIds, parsed.entries, "visit");
+            saveOk = setServerOverrides(guildId, {
+                tracker: { frequency, distribution }
+            });
+        }
+    } else if (type === "updatetracker") {
         const pingAfterHours = Number(interaction.fields.getTextInputValue("pingAfterHours"));
         const selectedChannels = interaction.fields.getSelectedChannels("channels", false);
         const selectedRoles = interaction.fields.getSelectedRoles("role", false);
         const roleId = selectedRoles?.first?.()?.id || null;
-        // Universes are JSON entries: "123", 456 or { "universeId": "789", "ping": false }.
-        const rawUniverses = interaction.fields.getTextInputValue("universes").trim();
-        let universeInput = [];
-        if (rawUniverses) {
-            try {
-                const parsed = JSON.parse(normalizeLooseJson(rawUniverses));
-                universeInput = Array.isArray(parsed) ? parsed : [parsed];
-            } catch {
-                // Plain comma separated IDs still work.
-                universeInput = rawUniverses.split(/[,\s]+/).filter(Boolean);
-            }
-        }
-
-        const entries = [];
-        for (const entry of universeInput) {
-            if (entry && typeof entry === "object") {
-                const universeId = String(entry.universeId || entry.id || "").trim();
-                if (!/^\d+$/.test(universeId)) {
-                    errorMessage = `Invalid universe entry \`${JSON.stringify(entry).slice(0, 60)}\`.`;
-                    break;
-                }
-                entries.push({
-                    universeId,
-                    ...(entry.ping === false ? { ping: false } : {}),
-                    ...(Number(entry.frequency) > 0 ? { frequency: Number(entry.frequency) } : {})
-                });
-            } else {
-                const universeId = String(entry).trim();
-                if (!/^\d+$/.test(universeId)) {
-                    errorMessage = `Invalid universe ID \`${universeId.slice(0, 40)}\`.`;
-                    break;
-                }
-                entries.push(universeId);
-            }
-        }
-
-        const knownDistribution = getTrackerConfig(guildId).distribution || {};
         const selectedIds = [...(selectedChannels?.keys?.() || [])];
+        const parsed = parseTrackerEntries(interaction.fields.getTextInputValue("universes").trim());
 
-        // Only rewrite routes when the universe field was edited; otherwise keep
-        // each channel's own list (the prefill is a union of them, capped at
-        // the text input limit).
-        const displayedUniverses = formatDistributionUniverses(knownDistribution).slice(0, 4000);
-        const universesChanged = rawUniverses !== displayedUniverses;
-        const distribution = {};
-        for (const channelId of selectedIds) {
-            const isExisting = knownDistribution[channelId] !== undefined;
-            distribution[channelId] = (!universesChanged && isExisting)
-                ? structuredClone(knownDistribution[channelId])
-                : entries.map(entry => structuredClone(entry));
-        }
-
-        const signature = map => JSON.stringify(Object.fromEntries(Object.keys(map).sort().map(id => [id, map[id]])));
-        const routesChanged = signature(distribution) !== signature(
-            Object.fromEntries(selectedIds.filter(id => knownDistribution[id] !== undefined).map(id => [id, knownDistribution[id]]))
-        ) || selectedIds.length !== Object.keys(knownDistribution).length;
-
-        if (!(frequency > 0) || !(pingAfterHours >= 0)) {
-            errorMessage = "Frequency must be positive; ping-after may be 0.";
-        } else if (!errorMessage && selectedIds.length > 0 && entries.length === 0) {
-            errorMessage = "Enter at least one universe for the selected channels.";
-        } else if (!errorMessage) {
+        if (parsed.error) {
+            errorMessage = parsed.error;
+        } else if (!(pingAfterHours >= 0)) {
+            errorMessage = "Ping-after may not be negative.";
+        } else {
             if (roleId) {
                 // Pinging a role needs Mention Everyone.
                 const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.MentionEveryone]);
                 if (missing.length > 0) return denyAction(interaction, missing);
             }
 
-            const trackerPatch = {
-                frequency,
-                updatePingAfterMs: pingAfterHours * 3600000
+            const distribution = applyTrackerAspect(guildId, selectedIds, parsed.entries, "update");
+            const patch = {
+                tracker: { updatePingAfterMs: pingAfterHours * 3600000, distribution }
             };
-            // Only touch routes when they actually changed, so a setting edit
-            // cannot drop entries or their ping/frequency fields.
-            if (routesChanged) trackerPatch.distribution = distribution;
-
-            const patch = { tracker: trackerPatch };
             const currentRole = getServerConfig(guildId).trackerRoleId || null;
             if (roleId !== currentRole) patch.trackerRoleId = roleId;
             saveOk = setServerOverrides(guildId, patch);
