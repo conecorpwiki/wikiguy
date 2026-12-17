@@ -11,7 +11,7 @@ const {
     TextDisplayBuilder
 } = require("discord.js");
 const { COMMANDS, UPLOAD } = require("../config.js");
-const { getServerFeature, getTrackerRoleId, getEventTrackerConfig, getTrackerConfig, getTrackerDistributions } = require("./serverConfig.js");
+const { getServerFeature, getTrackerRoleId, getEventTrackerConfig, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
 const statePath = resolveStateFile("eventchecker.json", [path.join("tracker", "eventchecker.json")]);
@@ -725,7 +725,11 @@ function startEventTracker(client) {
             try {
                 // Nothing to poll for unless a destination server enabled the
                 // event tracker or Discord scheduled events.
-                const trackerGuilds = [getTrackerConfig().guildId, UPLOAD?.guildId].filter(Boolean);
+                const trackerGuilds = [
+                    getTrackerConfig().guildId,
+                    UPLOAD?.guildId,
+                    ...getConfiguredGuildIds()
+                ].filter(Boolean);
                 const anyEnabled = trackerGuilds.some(id =>
                     getServerFeature(id, "eventTracker") || getServerFeature(id, "discordEvents")
                 );

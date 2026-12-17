@@ -248,6 +248,14 @@ function getSavedConfig(guildId) {
     return id && saved[id] ? saved[id] : {};
 }
 
+// Every server that has saved settings or editMe defaults.
+function getConfiguredGuildIds() {
+    return [...new Set([
+        ...Object.keys(saved),
+        ...Object.keys(editMe || {}).filter(id => id !== "default")
+    ])];
+}
+
 // A server counts as set up once it has saved settings (or has editMe defaults).
 function isServerConfigured(guildId) {
     if (!guildId) return true;
@@ -843,6 +851,7 @@ function captureServerProfile(guild) {
 module.exports = {
     getServerConfig,
     getSavedConfig,
+    getConfiguredGuildIds,
     isServerConfigured,
     setServerOverrides,
     resetServerOverrides,

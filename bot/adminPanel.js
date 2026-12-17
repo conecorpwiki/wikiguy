@@ -761,7 +761,8 @@ function formatDistributionUniverses(distribution) {
             entries.set(universeId, entry && typeof entry === "object" ? entry : universeId);
         }
     }
-    return JSON.stringify([...entries.values()]);
+    // Multiline so the entries are easy to edit.
+    return JSON.stringify([...entries.values()], null, 4);
 }
 
 function checkboxGroup({ id, options }) {
@@ -955,7 +956,7 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("Ping again after (hours)").setTextInputComponent(
                 textInput({ id: "pingAfterHours", value: String(Math.round((tracker.updatePingAfterMs || 0) / 3600000)) })
             ),
-            new LabelBuilder().setLabel("Universes (JSON)").setDescription("e.g. [\"123\", {\"universeId\": \"456\", \"ping\": false}]").setTextInputComponent(
+            new LabelBuilder().setLabel("Universes (JSON)").setDescription("\"id\" or {universeId, update, visit, ping, frequency}; ping pings updates, and visits when true").setTextInputComponent(
                 textInput({ id: "universes", value: formatDistributionUniverses(tracker.distribution), style: TextInputStyle.Paragraph })
             )
         );

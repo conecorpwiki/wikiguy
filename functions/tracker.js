@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { COMMANDS, UPLOAD } = require("../config.js");
-const { getServerFeature, getTrackerRoleId, getTrackerConfig, getTrackerDistributions } = require("./serverConfig.js");
+const { getServerFeature, getTrackerRoleId, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
 const statePath = resolveStateFile("visitchecker.json", [path.join("tracker", "visitchecker.json")]);
@@ -56,8 +56,10 @@ function isConfigured() {
         );
 }
 
-// Distribution entries can be a plain universe ID string or an object with an
-// optional `ping: false` to suppress role pings for that universe.
+// Distribution entries are a universe ID string or an object:
+//   { "universeId": "123", "update": true, "visit": true, "ping": false,
+//     "frequency": 1000000 }
+// update/visit default to true; ping pings updates, and visits too when true.
 function normalizeGame(channelId, entry) {
     const isObject = entry && typeof entry === "object";
     const universeId = isObject ? (entry.universeId || entry.id) : entry;
@@ -65,6 +67,9 @@ function normalizeGame(channelId, entry) {
         channelId: String(channelId),
         universeId: String(universeId || ""),
         ping: isObject ? entry.ping !== false : true,
+        visitPing: isObject ? entry.ping === true : false,
+        announceUpdates: isObject ? entry.update !== false : true,
+        announceVisits: isObject ? entry.visit !== false : true,
         frequency: isObject && Number(entry.frequency) > 0 ? Number(entry.frequency) : null
     };
 }
@@ -168,7 +173,7 @@ async function flushUpdateBatch(channel, record, now, canPing = true, settings =
 }
 
 async function checkTracker(client, game) {
-    const { universeId, channelId, ping = true, frequency: gameFrequency } = game;
+    const { universeId, channelId, ping = true, visitPing = false, announceUpdates = true, announceVisits = true, frequency: gameFrequency } = game;
     if (activeChecks.has(universeId)) return;
     activeChecks.add(universeId);
 
@@ -259,11 +264,13 @@ async function checkTracker(client, game) {
         if (newPlaceIds.length > 0) {
             record.placeIds = currentPlaceIds;
             hasChanges = true;
-            const newPlacesList = newPlaceIds.map(id => {
-                const name = currentPlaceMap[id] || `Unknown Place (${id})`;
-                return `- [${name}](<https://www.roblox.com/games/${id}>)`;
-            }).join("\n");
-            await channel.send(`**${record.name}** has ${newPlaceIds.length} new subplace${newPlaceIds.length > 1 ? "s" : ""}!\n${newPlacesList}`);
+            if (announceUpdates) {
+                const newPlacesList = newPlaceIds.map(id => {
+                    const name = currentPlaceMap[id] || `Unknown Place (${id})`;
+                    return `- [${name}](<https://www.roblox.com/games/${id}>)`;
+                }).join("\n");
+                await channel.send(`**${record.name}** has ${newPlaceIds.length} new subplace${newPlaceIds.length > 1 ? "s" : ""}!\n${newPlacesList}`);
+            }
         } else {
             record.placeIds = currentPlaceIds;
         }
@@ -293,13 +300,15 @@ async function checkTracker(client, game) {
         }
 
         if (Array.isArray(record.pendingUpdates) && record.pendingUpdates.length > 0) {
-            if (await flushUpdateBatch(channel, record, Date.now(), ping, settings)) hasChanges = true;
+            if (await flushUpdateBatch(channel, record, Date.now(), ping && announceUpdates, settings)) hasChanges = true;
         }
 
         if (subplaceUpdates.length > 0) {
             for (const place of subplaceUpdates) {
                 const when = `<t:${Math.floor(new Date(place.updated).getTime() / 1000)}:R>`;
-                await channel.send(`**${record.name}**'s subplace [${place.name || `Place ${place.id}`}](<https://www.roblox.com/games/${place.id}>) updated ${when}!`);
+                if (announceUpdates) {
+                    await channel.send(`**${record.name}**'s subplace [${place.name || `Place ${place.id}`}](<https://www.roblox.com/games/${place.id}>) updated ${when}!`);
+                }
             }
             hasChanges = true;
         }
@@ -314,7 +323,10 @@ async function checkTracker(client, game) {
             if (nextMilestone > record.lastVisit) {
                 record.lastVisit = nextMilestone;
                 hasChanges = true;
-                await channel.send(`**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);
+                if (announceVisits) {
+                    const roleId = visitPing ? getTrackerRoleId(channel.guildId) : null;
+                    await channel.send(`${roleId ? `<@&${roleId}> ` : ""}**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);
+                }
             }
         }
 
@@ -349,7 +361,11 @@ function startTracker(client) {
             } else {
                 // Work is selected per destination server: any server that
                 // enabled the tracker gets its channels checked.
-                const trackerGuilds = [getTrackerConfig().guildId, UPLOAD?.guildId].filter(Boolean);
+                const trackerGuilds = [
+                    getTrackerConfig().guildId,
+                    UPLOAD?.guildId,
+                    ...getConfiguredGuildIds()
+                ].filter(Boolean);
                 if (trackerGuilds.some(id => getServerFeature(id, "visitTracker"))) {
                     warned = false;
                     for (const game of getGames()) await checkTracker(client, game);
@@ -362,4 +378,4 @@ function startTracker(client) {
     });
 }
 
-module.exports = { startTracker };
+module.exports = { startTracker, normalizeGame };

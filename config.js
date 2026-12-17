@@ -163,7 +163,8 @@ const TRACKER = {
     frequency: 500000,
     updateBatchWindowMs: 5 * 60 * 1000,
     updatePingAfterMs: 24 * 60 * 60 * 1000,
-    intervalMs: 3 * 60 * 1000
+    // Temporarily 1 minute (restore to 3 * 60 * 1000).
+    intervalMs: 1 * 60 * 1000
 };
 
 // Event tracker. It polls Roblox's public virtual-events endpoint and posts
