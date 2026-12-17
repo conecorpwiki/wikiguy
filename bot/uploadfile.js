@@ -169,7 +169,7 @@ async function handleUploadCommand(interaction) {
 
     if (!hasAnyUploadCredentials()) {
         return interaction.reply({
-            content: "Uploads are not configured yet. Set WIKI_BOT_USERNAME and WIKI_BOT_PASSWORD in the bot environment.",
+            content: "Uploads are not configured yet. Set WIKI_BOT_USERNAME and WIKI_BOT_PASSWORD, or per-wiki/per-server overrides like WIKI_BOT_USERNAME_<WIKI_KEY>, in the bot environment.",
             flags: MessageFlags.Ephemeral
         }).catch(() => {});
     }
@@ -1442,15 +1442,14 @@ function getCredentials(wikiKey) {
     const isCustom = Boolean(getCustomWikis(UPLOAD?.guildId)?.[wikiKey]);
 
     // Username and password always come from the same tier. An incomplete tier
-    // is skipped and the next one is tried. Shared pairs (server/global) are
-    // only used for the deployment's own wikis, never for custom endpoints.
+    // is skipped and the next one is tried. The server-ID pair is an explicit
+    // per-server binding, while the global pair is only for the deployment's
+    // own wikis, never for custom endpoints.
     const tiers = [
         [`WIKI_BOT_USERNAME_${suffix}`, `WIKI_BOT_PASSWORD_${suffix}`]
     ];
-    if (!isCustom) {
-        if (guildSuffix) tiers.push([`WIKI_BOT_USERNAME_${guildSuffix}`, `WIKI_BOT_PASSWORD_${guildSuffix}`]);
-        tiers.push(["WIKI_BOT_USERNAME", "WIKI_BOT_PASSWORD"]);
-    }
+    if (guildSuffix) tiers.push([`WIKI_BOT_USERNAME_${guildSuffix}`, `WIKI_BOT_PASSWORD_${guildSuffix}`]);
+    if (!isCustom) tiers.push(["WIKI_BOT_USERNAME", "WIKI_BOT_PASSWORD"]);
 
     for (const [userVar, passVar] of tiers) {
         const username = process.env[userVar];
