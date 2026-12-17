@@ -292,6 +292,9 @@ function buildPanel(guild, note = null) {
                 new StringSelectMenuBuilder()
                     .setCustomId(CONFIG_SELECT)
                     .setPlaceholder("More features bundled here...")
+                    .setMinValues(0)
+                    .setMaxValues(1)
+                    .setRequired(false)
                     .addOptions(configOptions.slice(0, 25).map(option => ({
                         label: option.label.slice(0, 100),
                         value: option.value,
@@ -2163,6 +2166,7 @@ async function handleAdminInteraction(interaction) {
     if (interaction.isStringSelectMenu?.() && interaction.customId === CONFIG_SELECT) {
         if (!hasAdminAccess(interaction)) return true;
         const type = interaction.values[0];
+        if (!type) return true;
         // The group list comes from the wiki, so fetch it before opening.
         if (type === "userlookup") await loadUserGroups(interaction.guildId);
         const modal = buildModal(type, interaction.guild);

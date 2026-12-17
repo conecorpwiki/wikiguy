@@ -36,11 +36,19 @@ function findSyntaxMatch(content) {
 }
 
 // Users sometimes paste a wiki prefix with an emoji in it, turning
-// [[mh:fisch:Fish]] into [[mh:<fisch:1234567890>:Fish]]. Keep the emoji name
-// and drop its markup and ID so the link still parses.
+// [[mh:fisch:Fish]] into [[mh:<fisch:123>:Fish]] or [[mh<fisch:123>fisch]]
+// (Discord's autocomplete eats the colons). Rebuild the colons when the emoji
+// replaced them, and keep the emoji name either way.
 function stripEmojiMarkup(content) {
-    // Handles <:name:id>, <a:name:id> and <name:id>.
-    return String(content).replace(/<a?:?([A-Za-z0-9_~]+):\d+>/g, "$1");
+    return String(content).replace(/<a?:?([A-Za-z0-9_~]+):\d+>/g, (match, name, offset, whole) => {
+        const before = whole[offset - 1];
+        const after = whole[offset + match.length];
+        if (before === ":" && after === ":") return name;
+        // Put back the colon(s) the emoji replaced.
+        if (before !== ":" && after === ":") return `:${name}`;
+        if (before !== ":" && after !== ":") return `:${name}:`;
+        return name;
+    });
 }
 
 function findSyntaxMatches(content) {
