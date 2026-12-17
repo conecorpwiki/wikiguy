@@ -38,7 +38,8 @@ const SHORT_KEYS = {
     talkCheckIntervalMs: "ti",
     talkWikis: "tw",
     excludeImplicitGroups: "ei",
-    hiddenGroups: "hg"
+    hiddenGroups: "hg",
+    interwikiPermissions: "ip"
 };
 const LONG_KEYS = Object.fromEntries(Object.entries(SHORT_KEYS).map(([long, short]) => [short, long]));
 
@@ -234,6 +235,9 @@ function sanitizeConfig(raw) {
     }
     if (Array.isArray(raw.hiddenGroups)) {
         out.hiddenGroups = [...new Set(raw.hiddenGroups.filter(group => typeof group === "string" && SETTING_PATTERN.test(group)))].slice(0, 50);
+    }
+    if (Array.isArray(raw.interwikiPermissions)) {
+        out.interwikiPermissions = [...new Set(raw.interwikiPermissions.filter(id => ID_PATTERN.test(String(id))))].slice(0, 25);
     }
 
     const sanitizeDistribution = value => {

@@ -80,7 +80,7 @@ async function getUserProfile(username, wikiConfig, { excludeImplicitGroups = tr
             }
         } catch (err) { console.warn("Failed to fetch profile avatar:", err.message); }
         const page = await getPageData(`User:${normalized}`, wikiConfig);
-        const socials = await getUserSocials(user.name || normalized);
+        const socials = await getUserSocials(user.name || normalized, wikiConfig);
         const profileUrl = `${wikiConfig.articlePath}User:${usernamePath}`;
         const fallback = { bureaucrat: "Bureaucrat", "interface-admin": "Interface administrator", sysop: "Administrator", autoconfirmed: "Autoconfirmed", confirmed: "Confirmed", bot: "Bot" };
         const explicitGroups = Array.isArray(user.groups) ? user.groups : [];

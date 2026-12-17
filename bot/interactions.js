@@ -32,6 +32,7 @@ const {
     getServerConfig,
     getContribsEmoji,
     getUserLookupConfig,
+    getInterwikiPermissions,
     isWikiEnabled
 } = require("../functions/serverConfig.js");
 const {
@@ -300,6 +301,21 @@ const sharp = (() => {
     }
 })();
 
+// Interwiki links can be restricted to specific users/roles per server.
+function canUseInterwiki(source) {
+    const guildId = source?.guildId;
+    if (!guildId) return true;
+
+    const allowed = getInterwikiPermissions(guildId);
+    // Empty (or @everyone) means everyone.
+    if (allowed.length === 0 || allowed.includes(String(guildId))) return true;
+
+    const member = source.member;
+    if (!member) return false;
+    if (allowed.includes(member.id)) return true;
+    return Boolean(member.roles?.cache?.some(role => allowed.includes(role.id)));
+}
+
 // Resolves a Discord username (from wiki socials) to a user ID. Cached users
 // first, then a member search when the GuildMembers intent allows it; with no
 // match the caller keeps the normal wiki link.
@@ -311,17 +327,22 @@ async function resolveDiscordUserId(source, discordUsername) {
         String(user.username || "").toLowerCase() === name ||
         String(user.globalName || "").toLowerCase() === name
     );
-    if (cached) return cached.id;
+    if (cached) {
+        // console.log(`Discord user resolved from cache: ${cached.username} (${cached.id})`);
+        return cached.id;
+    }
 
     const guild = source.guild;
     if (guild?.members && typeof guild.members.search === "function") {
         try {
             const members = await guild.members.search({ query: discordUsername, limit: 10 });
+            // const summary = members?.map?.(member => `${member.user?.username || "?"} (${member.id})`).join(", ");
+            // console.log(`Member search for "${discordUsername}": ${members?.size ?? 0} result(s)${summary ? ` - ${summary}` : ""}`);
             const member = members?.first?.();
             if (member) return member.id;
         } catch (error) {
             // Missing intent or permissions: fall back to the wiki link.
-            console.warn("Could not search members for the Discord user:", error.message);
+            console.warn(`Member search for "${discordUsername}" failed (${error.code || "error"}):`, error.message);
         }
     }
     return null;
@@ -519,7 +540,9 @@ async function handleMultiplePageRequests(pageRequests, messageOrInteraction, bo
             };
         }
 
-        const interwikiPage = await resolveInterwikiPage(request.rawPageName, request.wikiConfig);
+        const interwikiPage = canUseInterwiki(messageOrInteraction)
+            ? await resolveInterwikiPage(request.rawPageName, request.wikiConfig)
+            : null;
         if (!interwikiPage) return { request, label: null };
 
         return {
@@ -679,7 +702,9 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
         const localPage = await getPageData(localPageName, wikiConfig, { allowSearch: false });
 
         if (!localPage) {
-            const interwikiPage = await resolveInterwikiPage(rawPageName, wikiConfig);
+            const interwikiPage = canUseInterwiki(messageOrInteraction)
+                ? await resolveInterwikiPage(rawPageName, wikiConfig)
+                : null;
             if (interwikiPage) {
                 wikiConfig = interwikiPage.wikiConfig;
                 rawPageName = interwikiPage.pageName;

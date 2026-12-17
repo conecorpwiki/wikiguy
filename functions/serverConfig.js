@@ -587,6 +587,12 @@ function getUserLookupConfig(guildId) {
     };
 }
 
+// Who may use interwiki links (users/roles). Empty = everyone.
+function getInterwikiPermissions(guildId) {
+    const list = getServerConfig(guildId).interwikiPermissions;
+    return Array.isArray(list) ? list.filter(id => typeof id === "string") : [];
+}
+
 function getWatcherChannel(guildId, kind) {
     const config = getServerConfig(guildId);
     const key = kind === "talk" ? "talkChannelId" : "deletionChannelId";
@@ -873,6 +879,7 @@ module.exports = {
     setWikiMap,
     getWatcherChannel,
     getUserLookupConfig,
+    getInterwikiPermissions,
     getUploadConfig,
     getTrackerConfig,
     getTrackerDistributions,

@@ -41,6 +41,7 @@ const {
     getWatcherInterval,
     getTalkWikis,
     getDeletionWiki,
+    getInterwikiPermissions,
     getUserLookupConfig,
     setCustomWiki,
     removeWiki,
@@ -264,16 +265,8 @@ function buildPanel(guild, note = null) {
         featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}eventtracker`).setLabel("Event tracker").setEmoji("📅").setStyle(ButtonStyle.Secondary));
     }
     featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}contribs`).setLabel("Contribs").setEmoji("📊").setStyle(ButtonStyle.Secondary));
+    featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}permissions`).setLabel("Permissions").setEmoji("🔐").setStyle(ButtonStyle.Secondary));
     container.addActionRowComponents(new ActionRowBuilder().addComponents(featureRow.slice(0, 5)));
-
-    // Reset / import / export.
-    container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger),
-            new ButtonBuilder().setCustomId(`${EDIT_PREFIX}import`).setLabel("Import config").setEmoji("📥").setStyle(ButtonStyle.Secondary),
-            new ButtonBuilder().setCustomId(EXPORT_ID).setLabel("Export config").setEmoji("📤").setStyle(ButtonStyle.Secondary)
-        )
-    );
 
     // Remaining server-specific editors.
     const extraRow = [];
@@ -305,6 +298,15 @@ function buildPanelPayload(guild, { ephemeral = true, note = null } = {}) {
 }
 
 // The panel container plus a version line after it.
+// The reset/import/export row always comes last, outside the container.
+function buildUtilityRow() {
+    return new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}import`).setLabel("Import config").setEmoji("📥").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(EXPORT_ID).setLabel("Export config").setEmoji("📤").setStyle(ButtonStyle.Secondary)
+    );
+}
+
 function buildPanelComponents(guild, note = null) {
     const version = getVersion();
     const versionLine = version.full
@@ -312,7 +314,8 @@ function buildPanelComponents(guild, note = null) {
         : `-# Version ${version.short}`;
     return [
         buildPanel(guild, note),
-        new TextDisplayBuilder().setContent(versionLine)
+        new TextDisplayBuilder().setContent(versionLine),
+        buildUtilityRow()
     ];
 }
 
@@ -1062,6 +1065,24 @@ function buildModal(type, guild) {
             );
         });
         modal.setTitle("User lookup").addLabelComponents(labels);
+    } else if (type === "permissions") {
+        const allowed = getInterwikiPermissions(guild.id);
+        modal.setTitle("Permissions").addComponents(
+            new TextDisplayBuilder().setContent(
+                "Choose who can use interwiki links such as `[[mh:meta:Main Page]]` or `[[fandom:test:Page]]`. Leave it empty to allow @everyone."
+            )
+        ).addLabelComponents(
+            new LabelBuilder().setLabel("Who can use interwiki").setDescription("Users and/or roles (empty = @everyone)").setMentionableSelectMenuComponent({
+                custom_id: "interwiki",
+                min_values: 0,
+                max_values: 25,
+                required: false,
+                default_values: allowed.map(id => ({
+                    id,
+                    type: guild.roles?.cache?.has?.(id) ? "role" : "user"
+                }))
+            })
+        );
     } else if (type === "import") {
         modal.setTitle("Import configuration").addLabelComponents(
             new LabelBuilder().setLabel("Configuration code").setTextInputComponent(
@@ -1873,13 +1894,28 @@ async function handleAdminModal(interaction) {
                 saveOk = setWikiMap(guildId, parsed.map);
             }
         }
+    } else if (type === "permissions") {
+        const selected = interaction.fields.getSelectedMentionables("interwiki", false);
+        const ids = [...new Set([
+            ...(selected?.users?.keys?.() || []),
+            ...(selected?.members?.keys?.() || []),
+            ...(selected?.roles?.keys?.() || [])
+        ])];
+        // @everyone (the guild ID) or an empty selection means everyone.
+        const everyone = ids.length === 0 || ids.includes(String(guildId));
+        saveOk = setServerOverrides(guildId, { interwikiPermissions: everyone ? null : ids });
     } else if (type === "import") {
         try {
             const imported = importConfig(interaction.fields.getTextInputValue("code"));
             saveOk = setServerOverrides(guildId, imported);
             if (saveOk) {
                 registrationChanged = true;
-                successNote = "Configuration imported.";
+                const count = Object.keys(imported).length;
+                successNote = `Configuration imported (${count} setting${count === 1 ? "" : "s"}).`;
+                // Commands only register when they are enabled in the code.
+                if (imported.commands === undefined) {
+                    successNote += " The code had no command settings, so this server's defaults apply.";
+                }
                 for (const key of ["name", "bio", "pfp", "banner"]) {
                     if (key in imported) changed.push(key);
                 }

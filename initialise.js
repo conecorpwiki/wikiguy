@@ -1,6 +1,6 @@
 require("dotenv").config();
 
-const { setDefaultStatus } = require("./bot/presence.js");
+const { startStatusRotation } = require("./bot/presence.js");
 const { buildDmCommands, syncGuildCommands } = require("./bot/commands.js");
 const {
     handleInteraction,
@@ -71,7 +71,7 @@ const client = new Client({
 client.once("ready", async () => {
     console.log(`Logged in as ${client.user.tag}`);
     setDiscordBotName(client.user.username);
-    setDefaultStatus(client);
+    startStatusRotation(client);
 
     // Bring back archived settings before anything reads the configuration.
     for (const guild of client.guilds.cache.values()) {
