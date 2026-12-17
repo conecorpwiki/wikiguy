@@ -268,6 +268,19 @@ const allCommands = [
         options: [
             wikiOption(false),
             {
+                name: 'category',
+                description: 'Random page from a category',
+                type: 3, // STRING
+                required: false,
+                autocomplete: true
+            },
+            {
+                name: 'redirect',
+                description: 'Only random redirect pages',
+                type: 5, // BOOLEAN
+                required: false
+            },
+            {
                 name: 'rootpage',
                 description: 'Only choose pages without subpages',
                 type: 5,

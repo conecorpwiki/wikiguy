@@ -6,7 +6,7 @@ const {
     linkIntroductionPageName,
     resolveInterwikiPage,
 } = require("../functions/page.js");
-const { getRandomPage, getRandomRootPage } = require("../functions/random.js");
+const { getRandomPage, getRandomRootPage, getRandomCategoryMember } = require("../functions/random.js");
 const { getUserProfile } = require("../functions/user.js");
 const { handleFileRequest } = require("../functions/file.js");
 const { handleContribScoresRequest } = require("../functions/contribs.js");
@@ -233,6 +233,32 @@ async function fetchWikiChoices(wikiConfig, params, listKey, isFileSearch) {
     }
 }
 
+async function getCategoryChoices(wikiConfig, prefix) {
+    try {
+        const params = new URLSearchParams({
+            action: 'query',
+            format: 'json',
+            list: 'allcategories',
+            acprefix: String(prefix || '').trim(),
+            aclimit: '25',
+            acprop: 'size'
+        });
+        const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, {
+            headers: { "User-Agent": getBotUserAgent() },
+            signal: AbortSignal.timeout(3000)
+        });
+        if (!res.ok) return [];
+        const json = await res.json();
+        // Categories with members, even without a category page.
+        return (json.query?.allcategories || [])
+            .filter(category => Number(category.size) > 0)
+            .map(category => ({ name: String(category.name).slice(0, 100), value: category.name }));
+    } catch (err) {
+        console.warn("Failed to fetch categories:", err.message);
+        return [];
+    }
+}
+
 async function getAutocompleteChoices(wikiConfig, listType, prefix) {
     if (listType === 'allusers') {
         const params = new URLSearchParams({ action: 'query', format: 'json', list: 'allusers', auprefix: prefix.trim(), aulimit: '25' });
@@ -434,6 +460,7 @@ function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, bu
     const shouldShowTextSection = hasContent && !(isOnlyGalleryHeader && hasGallery);
 
     const showEmbed = shouldShowTextSection || hasGallery;
+    let hasBody = false;
 
     if (showEmbed) {
         const mainSection = new SectionBuilder();
@@ -447,6 +474,7 @@ function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, bu
             } else {
                 container.addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
             }
+            hasBody = true;
         }
 
         if (hasGallery) {
@@ -459,9 +487,11 @@ function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, bu
                 mediaGallery.addItems(galleryItem);
             });
             container.addMediaGalleryComponents(mediaGallery);
+            hasBody = true;
         }
     }
 
+    let actionRow = null;
     if (title) {
         try {
             const pageUrl = getPageUrl(title, wikiConfig);
@@ -484,12 +514,15 @@ function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, bu
                     .setStyle(ButtonStyle.Link)
                     .setURL(pageUrl));
             }
-            if (row.components.length > 0) container.addActionRowComponents(row);
+            if (row.components.length > 0) actionRow = row;
         } catch (err) {
             console.warn("Failed to build link button:", err.message);
         }
     }
 
+    // Nothing but a button: send the button on its own, without a container.
+    if (!hasBody && actionRow) return actionRow;
+    if (actionRow) container.addActionRowComponents(actionRow);
     return container;
 }
 
@@ -806,7 +839,21 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
         }
 
         const requestedPageName = String(rawPageName).trim().toLowerCase();
-        if (requestedPageName === "special:random" || requestedPageName === "special:randomrootpage") {
+        const randomInCategory = requestedPageName.match(/^special:randomincategory\/(.+)$/);
+        if (randomInCategory) {
+            const category = randomInCategory[1].trim().replace(/_/g, " ");
+            const member = await getRandomCategoryMember(category, wikiConfig);
+            if (!member) {
+                return await smartReply({ content: `No pages found in that category on [${getWikiDisplayName(wikiConfig)}](<${wikiConfig.baseUrl}>).`, components: [], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+            }
+            rawPageName = member;
+        } else if (requestedPageName === "special:randomredirect") {
+            const redirectTitle = await getRandomPage(wikiConfig, { redirect: true });
+            if (!redirectTitle) {
+                return await smartReply({ content: `Unable to find a random redirect on [${getWikiDisplayName(wikiConfig)}](<${wikiConfig.baseUrl}>).`, components: [], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+            }
+            rawPageName = redirectTitle;
+        } else if (requestedPageName === "special:random" || requestedPageName === "special:randomrootpage") {
             const randomTitle = requestedPageName === "special:randomrootpage"
                 ? await getRandomRootPage(wikiConfig)
                 : await getRandomPage(wikiConfig);
@@ -956,6 +1003,13 @@ async function handleInteraction(interaction) {
                 .slice(0, 25)
                 .map(host => ({ name: host, value: host }));
             return interaction.respond(choices).catch(() => {});
+        }
+
+        // /random category autocomplete lists categories that have members.
+        if (focused.name === 'category') {
+            const wikiConfig = getServerWiki(interaction.guildId, getInteractionWikiKey(interaction, true));
+            if (!wikiConfig) return interaction.respond([]).catch(() => {});
+            return interaction.respond(await getCategoryChoices(wikiConfig, focused.value)).catch(() => {});
         }
 
         if (interaction.commandName === 'cosmetic') {
@@ -1160,7 +1214,11 @@ async function handleInteraction(interaction) {
             if (!interaction.deferred && !interaction.replied) await interaction.deferReply(getEphemeralReplyOptions(interaction));
             const pageName = interaction.commandName === 'user'
                 ? `User:${interaction.options.getString('username')}`
-                : interaction.options.getBoolean('rootpage') ? 'Special:RandomRootPage' : 'Special:Random';
+                : interaction.options.getString('category')
+                    ? `Special:RandomInCategory/${interaction.options.getString('category')}`
+                    : interaction.options.getBoolean('redirect') === true
+                        ? 'Special:RandomRedirect'
+                        : interaction.options.getBoolean('rootpage') ? 'Special:RandomRootPage' : 'Special:Random';
             const response = await handleUserRequest(wikiConfig, pageName, interaction, null, interaction.commandName === 'random' ? '🎲' : null);
             if (response && response.id) {
                 botToAuthorMap.set(response.id, interaction.user.id);

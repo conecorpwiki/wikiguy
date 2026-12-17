@@ -105,12 +105,15 @@ async function handleContribScoresRequest(request, { toggleContribScore, WIKIS, 
             return await request.reply({ content: result.error });
         } else {
             const container = buildPageEmbed(result.title, result.result, null, wikiConfig);
-            container.addActionRowComponents(new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId("contribs:help")
-                    .setLabel("What does this mean?")
-                    .setStyle(ButtonStyle.Secondary)
-            ));
+            // A button-only embed returns just the action row.
+            if (typeof container.addActionRowComponents === "function") {
+                container.addActionRowComponents(new ActionRowBuilder().addComponents(
+                    new ButtonBuilder()
+                        .setCustomId("contribs:help")
+                        .setLabel("What does this mean?")
+                        .setStyle(ButtonStyle.Secondary)
+                ));
+            }
             const payload = {
                 components: [container],
                 flags: MessageFlags.IsComponentsV2

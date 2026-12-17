@@ -1,8 +1,12 @@
 const { fetch, assertJsonResponse } = require("./utils.js");
 const { getBotUserAgent } = require("../bot/name.js");
 
-async function getRandomPage(wikiConfig) {
+// redirect: true = only redirects, false = only non-redirects, null = both.
+async function getRandomPage(wikiConfig, { redirect = null } = {}) {
     const params = new URLSearchParams({ action: "query", format: "json", list: "random", rnnamespace: "0", rnlimit: "1" });
+    if (redirect === true) params.set("rnfilterredir", "redirects");
+    else if (redirect === false) params.set("rnfilterredir", "nonredirects");
+
     try {
         const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, { headers: { "User-Agent": getBotUserAgent() } });
         if (!res.ok) return null;
@@ -33,4 +37,32 @@ async function getRandomRootPage(wikiConfig) {
     return null;
 }
 
-module.exports = { getRandomPage, getRandomRootPage };
+// A random page that belongs to a category (Special:RandomInCategory).
+async function getRandomCategoryMember(categoryTitle, wikiConfig) {
+    const title = /^Category:/i.test(categoryTitle) ? categoryTitle : `Category:${categoryTitle}`;
+    const params = new URLSearchParams({
+        action: "query",
+        format: "json",
+        list: "categorymembers",
+        cmtitle: title,
+        cmlimit: "500",
+        cmprop: "title|type"
+    });
+
+    try {
+        const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, { headers: { "User-Agent": getBotUserAgent() } });
+        if (!res.ok) return null;
+        await assertJsonResponse(res);
+
+        const members = ((await res.json()).query?.categorymembers || [])
+            // A subcategory would just show another category page.
+            .filter(member => member.type !== "subcat" && !/^Category:/i.test(member.title));
+        if (members.length === 0) return null;
+        return members[Math.floor(Math.random() * members.length)].title;
+    } catch (err) {
+        console.warn("getRandomCategoryMember failed:", err.message);
+        return null;
+    }
+}
+
+module.exports = { getRandomPage, getRandomRootPage, getRandomCategoryMember };
