@@ -327,6 +327,35 @@ async function resolvePageImage(imageUrl, imageSvgUrl) {
     }
 }
 
+// Emojis that Discord rejected once are not used again this process.
+const invalidEmojis = new Set();
+
+function safeEmoji(emoji) {
+    if (!emoji) return null;
+    const id = typeof emoji === "object" ? emoji.id : String(emoji);
+    return id && invalidEmojis.has(id) ? null : emoji;
+}
+
+function isInvalidEmojiError(error) {
+    const text = JSON.stringify(error?.rawError || error?.message || "");
+    return error?.code === 50035 && text.includes("COMPONENT_INVALID_EMOJI");
+}
+
+// Converts builders to raw component JSON with every emoji removed.
+function withoutEmojis(components) {
+    const walk = node => {
+        if (!node || typeof node !== "object") return node;
+        if (Array.isArray(node)) return node.map(walk);
+        const copy = { ...node };
+        delete copy.emoji;
+        for (const [key, value] of Object.entries(copy)) copy[key] = walk(value);
+        return copy;
+    };
+    return (components || []).map(component =>
+        walk(typeof component?.toJSON === "function" ? component.toJSON() : component)
+    );
+}
+
 function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, buttonEmoji = null) {
     const container = new ContainerBuilder();
 
@@ -378,8 +407,9 @@ function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, bu
                 .setStyle(ButtonStyle.Link)
                 .setURL(pageUrl);
 
-            if (buttonEmoji || wikiConfig.emoji) {
-                btn.setEmoji(buttonEmoji || wikiConfig.emoji);
+            const emoji = safeEmoji(buttonEmoji || wikiConfig.emoji);
+            if (emoji) {
+                btn.setEmoji(emoji);
             }
 
             if (btn) row.addComponents(btn);
@@ -632,7 +662,7 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
 
     const isInteraction = (interaction) => interaction && (interaction.editReply || interaction.followUp);
 
-    const smartReply = async (payload) => {
+    const send = async (payload) => {
         if (botMessageToEdit) {
             try {
                 return await botMessageToEdit.edit(payload);
@@ -655,6 +685,19 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
             return messageOrInteraction.reply(payload);
         } else if (messageOrInteraction.channel && typeof messageOrInteraction.channel.send === 'function') {
             return messageOrInteraction.channel.send(payload);
+        }
+    };
+
+    const smartReply = async (payload) => {
+        try {
+            return await send(payload);
+        } catch (error) {
+            if (!isInvalidEmojiError(error) || !payload?.components) throw error;
+            // Remember the rejected emoji and retry without any emoji.
+            if (wikiConfig.emoji) invalidEmojis.add(String(wikiConfig.emoji));
+            if (buttonEmoji) invalidEmojis.add(String(buttonEmoji));
+            console.warn("Discord rejected an emoji in the components, retrying without emojis.");
+            return send({ ...payload, components: withoutEmojis(payload.components) });
         }
     };
 

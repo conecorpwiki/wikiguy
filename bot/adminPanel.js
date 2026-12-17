@@ -382,8 +382,8 @@ function parseLayoutValue(text) {
         return { value: JSON.parse(normalizeLooseJson(raw)) };
     } catch {
         // Keep placeholder-style numbers ("000") as text so they can be told
-        // apart from a real 0.
-        if (/^0\d+$/.test(raw)) return { value: raw };
+        // apart from a real 0, and keep snowflakes exact.
+        if (/^0\d+$/.test(raw) || /^\d{15,}$/.test(raw)) return { value: raw };
         const num = Number(raw);
         if (raw !== "" && Number.isFinite(num)) return { value: num };
         if (raw === "true" || raw === "false") return { value: raw === "true" };
@@ -544,6 +544,10 @@ function quoteBareValues(text) {
         if (isUrlKey && !/^[a-z][a-z0-9+.-]*:\/\//i.test(inner)) {
             value = `"https://${inner}"`;
         } else if (!quoted) {
+            if (/^\d{15,}$/.test(value)) {
+                // Snowflake IDs must stay strings; numbers lose precision.
+                return `${indent}${key}: "${value}"${comma}${tail}`;
+            }
             if (/^-?\d+(\.\d+)?$/.test(value) || /^(true|false|null)$/i.test(value)) return line;
             value = `"${value}"`;
         }
@@ -1290,8 +1294,8 @@ async function handleAdminModal(interaction) {
             name: interaction.fields.getTextInputValue("name").trim(),
             bio: interaction.fields.getTextInputValue("bio").trim()
         };
-        if (removePfp) patch.pfp = "";
-        else if (pfpFile) patch.pfp = pfpFile.url;
+        if (pfpFile) patch.pfp = pfpFile.url;
+        else if (removePfp) patch.pfp = "";
         if (bannerFile) patch.banner = bannerFile.url;
         saveOk = setServerOverrides(guildId, patch);
         changed.push("name", "bio");
