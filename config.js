@@ -98,7 +98,8 @@ const CONFIG_BACKUP = {
 //   talkChannelId          - talk page watcher channel (falls back to config.js)
 //   excludeImplicitGroups  - hide implicit MediaWiki groups from /user
 //   hiddenGroups           - MediaWiki groups not shown in /user
-//   interwikiPermissions   - user/role IDs allowed to use interwiki links (empty = everyone)
+//   interwikiRoles         - role IDs allowed to use interwiki links
+//   interwikiUsers         - user IDs allowed to use interwiki links
 const editMe = {
     default: {
         name: "",

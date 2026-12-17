@@ -32,7 +32,8 @@ const {
     getServerConfig,
     getContribsEmoji,
     getUserLookupConfig,
-    getInterwikiPermissions,
+    getInterwikiRoles,
+    getInterwikiUsers,
     isWikiEnabled
 } = require("../functions/serverConfig.js");
 const {
@@ -306,14 +307,16 @@ function canUseInterwiki(source) {
     const guildId = source?.guildId;
     if (!guildId) return true;
 
-    const allowed = getInterwikiPermissions(guildId);
+    const roles = getInterwikiRoles(guildId);
+    const users = getInterwikiUsers(guildId);
+    const allowed = [...roles, ...users];
     // Empty (or @everyone) means everyone.
-    if (allowed.length === 0 || allowed.includes(String(guildId))) return true;
+    if (allowed.length === 0 || roles.includes(String(guildId))) return true;
 
     const member = source.member;
     if (!member) return false;
-    if (allowed.includes(member.id)) return true;
-    return Boolean(member.roles?.cache?.some(role => allowed.includes(role.id)));
+    if (users.includes(member.id)) return true;
+    return Boolean(member.roles?.cache?.some(role => roles.includes(role.id)));
 }
 
 // Resolves a Discord username (from wiki socials) to a user ID. Cached users

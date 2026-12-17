@@ -587,9 +587,14 @@ function getUserLookupConfig(guildId) {
     };
 }
 
-// Who may use interwiki links (users/roles). Empty = everyone.
-function getInterwikiPermissions(guildId) {
-    const list = getServerConfig(guildId).interwikiPermissions;
+// Who may use interwiki links. Empty role/user lists = everyone.
+function getInterwikiRoles(guildId) {
+    const list = getServerConfig(guildId).interwikiRoles;
+    return Array.isArray(list) ? list.filter(id => typeof id === "string") : [];
+}
+
+function getInterwikiUsers(guildId) {
+    const list = getServerConfig(guildId).interwikiUsers;
     return Array.isArray(list) ? list.filter(id => typeof id === "string") : [];
 }
 
@@ -879,7 +884,8 @@ module.exports = {
     setWikiMap,
     getWatcherChannel,
     getUserLookupConfig,
-    getInterwikiPermissions,
+    getInterwikiRoles,
+    getInterwikiUsers,
     getUploadConfig,
     getTrackerConfig,
     getTrackerDistributions,

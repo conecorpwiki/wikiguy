@@ -39,7 +39,8 @@ const SHORT_KEYS = {
     talkWikis: "tw",
     excludeImplicitGroups: "ei",
     hiddenGroups: "hg",
-    interwikiPermissions: "ip"
+    interwikiRoles: "ir",
+    interwikiUsers: "iu"
 };
 const LONG_KEYS = Object.fromEntries(Object.entries(SHORT_KEYS).map(([long, short]) => [short, long]));
 
@@ -238,6 +239,11 @@ function sanitizeConfig(raw) {
     }
     if (Array.isArray(raw.interwikiPermissions)) {
         out.interwikiPermissions = [...new Set(raw.interwikiPermissions.filter(id => ID_PATTERN.test(String(id))))].slice(0, 25);
+    }
+    for (const key of ["interwikiRoles", "interwikiUsers"]) {
+        if (Array.isArray(raw[key])) {
+            out[key] = [...new Set(raw[key].filter(id => ID_PATTERN.test(String(id))))].slice(0, 25);
+        }
     }
 
     const sanitizeDistribution = value => {

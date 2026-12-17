@@ -17,7 +17,8 @@ const {
     StringSelectMenuBuilder,
     TextDisplayBuilder,
     TextInputBuilder,
-    TextInputStyle
+    TextInputStyle,
+    UserSelectMenuBuilder
 } = require("discord.js");
 const crypto = require("crypto");
 const { WIKIS, COMMANDS, FEATURES } = require("../config.js");
@@ -41,7 +42,8 @@ const {
     getWatcherInterval,
     getTalkWikis,
     getDeletionWiki,
-    getInterwikiPermissions,
+    getInterwikiRoles,
+    getInterwikiUsers,
     getUserLookupConfig,
     setCustomWiki,
     removeWiki,
@@ -314,8 +316,8 @@ function buildPanelComponents(guild, note = null) {
         : `-# Version ${version.short}`;
     return [
         buildPanel(guild, note),
-        new TextDisplayBuilder().setContent(versionLine),
-        buildUtilityRow()
+        buildUtilityRow(),
+        new TextDisplayBuilder().setContent(versionLine)
     ];
 }
 
@@ -1066,22 +1068,29 @@ function buildModal(type, guild) {
         });
         modal.setTitle("User lookup").addLabelComponents(labels);
     } else if (type === "permissions") {
-        const allowed = getInterwikiPermissions(guild.id);
+        const roles = getInterwikiRoles(guild.id);
+        const users = getInterwikiUsers(guild.id);
         modal.setTitle("Permissions").addComponents(
             new TextDisplayBuilder().setContent(
-                "Choose who can use interwiki links such as `[[mh:meta:Main Page]]` or `[[fandom:test:Page]]`. Leave it empty to allow @everyone."
+                "Choose who can use interwiki links such as `[[mh:meta:Main Page]]` or `[[fandom:test:Page]]`. Leave both empty to allow @everyone."
             )
         ).addLabelComponents(
-            new LabelBuilder().setLabel("Who can use interwiki").setDescription("Users and/or roles (empty = @everyone)").setMentionableSelectMenuComponent({
-                custom_id: "interwiki",
-                min_values: 0,
-                max_values: 25,
-                required: false,
-                default_values: allowed.map(id => ({
-                    id,
-                    type: guild.roles?.cache?.has?.(id) ? "role" : "user"
-                }))
-            })
+            new LabelBuilder().setLabel("Roles that can use interwiki").setDescription("Empty = @everyone").setRoleSelectMenuComponent(
+                new RoleSelectMenuBuilder()
+                    .setCustomId("interwikiRoles")
+                    .setMinValues(0)
+                    .setMaxValues(25)
+                    .setRequired(false)
+                    .setDefaultRoles(...roles)
+            ),
+            new LabelBuilder().setLabel("Users that can use interwiki").setDescription("In addition to the roles").setUserSelectMenuComponent(
+                new UserSelectMenuBuilder()
+                    .setCustomId("interwikiUsers")
+                    .setMinValues(0)
+                    .setMaxValues(25)
+                    .setRequired(false)
+                    .setDefaultUsers(...users)
+            )
         );
     } else if (type === "import") {
         modal.setTitle("Import configuration").addLabelComponents(
@@ -1895,15 +1904,14 @@ async function handleAdminModal(interaction) {
             }
         }
     } else if (type === "permissions") {
-        const selected = interaction.fields.getSelectedMentionables("interwiki", false);
-        const ids = [...new Set([
-            ...(selected?.users?.keys?.() || []),
-            ...(selected?.members?.keys?.() || []),
-            ...(selected?.roles?.keys?.() || [])
-        ])];
+        const roles = [...(interaction.fields.getSelectedRoles("interwikiRoles", false)?.keys?.() || [])];
+        const users = [...(interaction.fields.getSelectedUsers("interwikiUsers", false)?.keys?.() || [])];
         // @everyone (the guild ID) or an empty selection means everyone.
-        const everyone = ids.length === 0 || ids.includes(String(guildId));
-        saveOk = setServerOverrides(guildId, { interwikiPermissions: everyone ? null : ids });
+        const everyone = (roles.length === 0 && users.length === 0) || roles.includes(String(guildId));
+        saveOk = setServerOverrides(guildId, {
+            interwikiRoles: everyone ? null : roles,
+            interwikiUsers: everyone ? null : users
+        });
     } else if (type === "import") {
         try {
             const imported = importConfig(interaction.fields.getTextInputValue("code"));
