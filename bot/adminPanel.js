@@ -1148,6 +1148,42 @@ function replySaveError(interaction) {
     return replyError(interaction, "Could not save your settings. Please try again later.");
 }
 
+// Human-readable names for the permissions checked in the modals.
+const PERMISSION_LABELS = {
+    [PermissionFlagsBits.CreateEvents]: "Create Events",
+    [PermissionFlagsBits.ManageEvents]: "Manage Events",
+    [PermissionFlagsBits.ManageWebhooks]: "Manage Webhooks",
+    [PermissionFlagsBits.MentionEveryone]: "Mention Everyone",
+    [PermissionFlagsBits.ChangeNickname]: "Change Nickname"
+};
+
+async function getMissingBotPermissions(interaction, required) {
+    let me = interaction.guild?.members?.me;
+    if (!me && interaction.guild?.members?.fetchMe) {
+        me = await interaction.guild.members.fetchMe().catch(() => null);
+    }
+    const permissions = me?.permissions;
+    // Without a resolvable member, report everything as missing.
+    if (!permissions) return required.map(permission => PERMISSION_LABELS[permission] || String(permission));
+    return required
+        .filter(permission => !permissions.has(permission))
+        .map(permission => PERMISSION_LABELS[permission] || String(permission));
+}
+
+// Reverts the panel to the saved state and explains the missing permissions.
+async function denyAction(interaction, missing, extra = null) {
+    await refreshPanel(interaction);
+    return replyError(interaction, [
+        `Missing permissions: ${missing.map(label => `**${label}**`).join(", ")}`,
+        extra,
+        "Configure this action again."
+    ].filter(Boolean).join("\n"));
+}
+
+function isPermissionError(error) {
+    return error?.code === 50013 || /missing permissions/i.test(String(error?.message || ""));
+}
+
 // Re-registers the server's slash commands and reports a failure instead of
 // only logging it, so the panel never claims commands that Discord has not got.
 async function syncGuildCommandsOrReport(guild) {
@@ -1440,6 +1476,7 @@ async function handleAdminModal(interaction) {
     let saveOk = true;
     let errorMessage = null;
     let successNote = null;
+    let profileRollback = null;
 
     if (type === "profile") {
         const pfpFile = firstUploadedFile(interaction.fields, "pfp_file");
@@ -1452,6 +1489,20 @@ async function handleAdminModal(interaction) {
         if (pfpFile) patch.pfp = pfpFile.url;
         else if (removePfp) patch.pfp = "";
         if (bannerFile) patch.banner = bannerFile.url;
+
+        const previousProfile = getServerProfile(guildId);
+        if (patch.name !== (previousProfile.name || "")) {
+            const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.ChangeNickname]);
+            if (missing.length > 0) return denyAction(interaction, missing);
+        }
+
+        // Restored if Discord still rejects the profile update.
+        profileRollback = {
+            name: previousProfile.name,
+            bio: previousProfile.bio,
+            pfp: previousProfile.pfp,
+            banner: previousProfile.banner
+        };
         saveOk = setServerOverrides(guildId, patch);
         changed.push("name", "bio");
         if (removePfp || pfpFile) changed.push("pfp");
@@ -1494,9 +1545,18 @@ async function handleAdminModal(interaction) {
             errorMessage = "The check interval must be a positive number of minutes.";
         } else if (talkInterval > MAX_INTERVAL_MINUTES) {
             errorMessage = `The check interval must be at most ${MAX_INTERVAL_MINUTES} minutes.`;
+        } else if (talkChannelId) {
+            // Posting to a channel needs a webhook there.
+            const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.ManageWebhooks]);
+            if (missing.length > 0) return denyAction(interaction, missing);
+            saveOk = setServerOverrides(guildId, {
+                talkChannelId,
+                talkCheckIntervalMs: talkInterval * 60000,
+                talkWikis: talkWikis.length > 0 ? talkWikis : null
+            });
         } else {
             saveOk = setServerOverrides(guildId, {
-                talkChannelId: talkChannelId || null,
+                talkChannelId: null,
                 talkCheckIntervalMs: talkInterval * 60000,
                 talkWikis: talkWikis.length > 0 ? talkWikis : null
             });
@@ -1605,6 +1665,12 @@ async function handleAdminModal(interaction) {
         } else if (!errorMessage && selectedIds.length > 0 && entries.length === 0) {
             errorMessage = "Enter at least one universe for the selected channels.";
         } else if (!errorMessage) {
+            if (roleId) {
+                // Pinging a role needs Mention Everyone.
+                const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.MentionEveryone]);
+                if (missing.length > 0) return denyAction(interaction, missing);
+            }
+
             const trackerPatch = {
                 frequency,
                 updatePingAfterMs: pingAfterHours * 3600000
@@ -1624,7 +1690,8 @@ async function handleAdminModal(interaction) {
         const intervalMinutes = Number(interaction.fields.getTextInputValue("intervalMinutes"));
         const selectedRoles = interaction.fields.getSelectedRoles("role", false);
         const roleId = selectedRoles?.first?.()?.id || null;
-        const advancedResult = parseKeyValueLayout(interaction.fields.getTextInputValue("advanced"));
+        const advancedInput = interaction.fields.getTextInputValue("advanced");
+        const advancedResult = parseKeyValueLayout(advancedInput);
         const advanced = advancedResult.values || {};
 
         if (!["public", "private"].includes(visibility)) {
@@ -1689,7 +1756,22 @@ async function handleAdminModal(interaction) {
                 if (!/^\d{17,20}$/.test(String(advancedRole))) errorMessage = "roleID must be a numeric Discord role ID.";
                 else patch.roleId = String(advancedRole);
             }
-            if (!errorMessage) saveOk = setServerOverrides(guildId, { eventTracker: patch });
+            if (!errorMessage) {
+                // Mirroring events as Discord scheduled events needs these.
+                const willCreate = patch.createDiscordEvents === undefined
+                    ? getEventTrackerConfig(guildId).createDiscordEvents === true
+                    : patch.createDiscordEvents === true;
+                if (willCreate) {
+                    const missing = await getMissingBotPermissions(interaction, [
+                        PermissionFlagsBits.CreateEvents,
+                        PermissionFlagsBits.ManageEvents
+                    ]);
+                    if (missing.length > 0) {
+                        return denyAction(interaction, missing, `Advanced:\n\`\`\`\n${advancedInput.slice(0, 1200)}\n\`\`\``);
+                    }
+                }
+                saveOk = setServerOverrides(guildId, { eventTracker: patch });
+            }
         }
     } else if (type === "contribs") {
         const emojiId = interaction.fields.getTextInputValue("contribsEmoji").trim();
@@ -1977,6 +2059,12 @@ async function handleAdminModal(interaction) {
             await applyServerProfile(interaction.guild, changed);
         } catch (error) {
             console.warn("Failed to apply server profile:", error.message);
+            if (type === "profile" && profileRollback && isPermissionError(error)) {
+                // Discord refused the change: restore the previous values.
+                setServerOverrides(guildId, profileRollback);
+                await refreshPanel(interaction);
+                return replyError(interaction, `Discord rejected the profile update (${error.message}). Configure this action again.`);
+            }
             note = `Saved, but Discord rejected the profile update: ${error.message}`;
         }
     }
