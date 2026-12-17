@@ -254,11 +254,13 @@ function buildPanel(guild, note = null) {
     if (getServerCommandEnabled(guild.id, "speedrun")) {
         featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}speedrun`).setLabel("Speedrun").setEmoji("⏱️").setStyle(ButtonStyle.Secondary));
     }
-    featureRow.push(
-        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}tracker`).setLabel("Visit tracker").setEmoji("🎮").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}eventtracker`).setLabel("Event tracker").setEmoji("📅").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`${EDIT_PREFIX}contribs`).setLabel("Contribs").setEmoji("📊").setStyle(ButtonStyle.Secondary)
-    );
+    if (getServerFeature(guild.id, "visitTracker")) {
+        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}tracker`).setLabel("Visit tracker").setEmoji("🎮").setStyle(ButtonStyle.Secondary));
+    }
+    if (getServerFeature(guild.id, "eventTracker")) {
+        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}eventtracker`).setLabel("Event tracker").setEmoji("📅").setStyle(ButtonStyle.Secondary));
+    }
+    featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}contribs`).setLabel("Contribs").setEmoji("📊").setStyle(ButtonStyle.Secondary));
     container.addActionRowComponents(new ActionRowBuilder().addComponents(featureRow.slice(0, 5)));
 
     // Reset / import / export.
@@ -966,10 +968,10 @@ function buildModal(type, guild) {
             new LabelBuilder().setLabel("Wiki map").setDescription("One per line: ID: wiki-name, (quotes and commas optional)").setTextInputComponent(
                 textInput({ id: "wikiMap", value: formatWikiMap(getServerWikiMap(guild.id), guild.id) || formatWikiMap(PLACEHOLDER_WIKI_MAP), style: TextInputStyle.Paragraph })
             ),
-            new LabelBuilder().setLabel("Wikis (JSON)").setDescription("The full wiki configuration; names match case-insensitively").setTextInputComponent(
+            new LabelBuilder().setLabel("Wikis (JSON)").setDescription("prefix optional (~5 chars for [[p:page]]); defaults to the lowercased name without spaces").setTextInputComponent(
                 textInput({ id: "wikiJson", value: formatWikiCatalogue(guild.id), style: TextInputStyle.Paragraph })
             ),
-            new LabelBuilder().setLabel("Remove wiki keys (comma separated)").setTextInputComponent(
+            new LabelBuilder().setLabel("Remove wikis (comma separated)").setTextInputComponent(
                 textInput({ id: "wikiKey" })
             )
         );
@@ -1172,7 +1174,7 @@ function applyNewWikis(guildId, raw, setDefault) {
         const existing = catalogue[targetKey];
         const prefix = typeof wiki.prefix === "string" && wiki.prefix.trim()
             ? wiki.prefix.trim()
-            : existing?.prefix || targetKey;
+            : existing?.prefix || name.toLowerCase().replace(/\s+/g, "");
         const owner = usedPrefixes.get(prefix.toLowerCase());
         if (owner && owner !== targetKey) {
             return { error: `The prefix \`${prefix}\` is already used by another wiki in this server.` };
@@ -1232,20 +1234,20 @@ function applyNewWikis(guildId, raw, setDefault) {
 }
 
 function applyRemovedWikis(guildId, rawValue) {
-    const keys = [...new Set(String(rawValue || "")
-        .split(",")
-        .map(key => key.trim().toLowerCase())
-        .filter(Boolean))];
+    const input = String(rawValue || "").trim();
+    if (!input) return { error: "At least one wiki is required." };
 
-    if (keys.length === 0) return { error: "At least one wiki key is required." };
+    // Names may contain commas, so a single matching name wins over splitting.
+    const keys = resolveWikiKey(guildId, input)
+        ? [input]
+        : [...new Set(input.split(",").map(key => key.trim()).filter(Boolean))];
 
     const catalogue = getServerWikis(guildId);
     const alreadyRemoved = getRemovedWikiKeys(guildId);
-    // Accept the internal key or the wiki prefix.
     const resolvedKeys = [...new Set(keys.map(key => resolveWikiKey(guildId, key) || key))];
     const problems = [];
     for (const key of resolvedKeys) {
-        if (alreadyRemoved.includes(key)) problems.push(`\`${key}\` is already removed`);
+        if (alreadyRemoved.includes(key)) problems.push(`\`${catalogue[key]?.name || key}\` is already removed`);
         else if (!catalogue[key]) problems.push(`\`${key}\` does not exist`);
     }
     if (problems.length > 0) {

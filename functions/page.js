@@ -688,6 +688,22 @@ async function getSectionContent(pageTitle, sectionName, wikiConfig) {
         const $ = cheerio.load(html);
         const galleryItems = [];
 
+        // The section parse includes subsections. Keep only this section's own
+        // content: cut at the first heading after the section's own heading.
+        const root = $('.mw-parser-output').length ? $('.mw-parser-output') : $.root();
+        const children = root.children().toArray();
+        let headings = 0;
+        for (let i = 0; i < children.length; i++) {
+            if (!/^h[1-6]$/i.test(children[i].tagName || "")) continue;
+            headings++;
+            if (headings === 2) {
+                for (const element of children.slice(i)) $(element).remove();
+                break;
+            }
+        }
+        // The section name is already shown elsewhere (links/title).
+        $("h1, h2, h3, h4, h5, h6").first().remove();
+
         $('ul.gallery .gallerybox').each((i, el) => {
             const $el = $(el);
             const img = $el.find('img').first();

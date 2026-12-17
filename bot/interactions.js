@@ -790,7 +790,8 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
             }
 
             const image = await resolvePageImage(imageUrl, imageSvgUrl);
-            const container = buildPageEmbed(displayTitle, truncateContentToParagraphs(content), image.url, wikiConfig, gallery, buttonEmoji);
+            const embedContent = truncateContentToParagraphs(content).replace(/\\n/g, "\n");
+            const container = buildPageEmbed(displayTitle, embedContent, image.url, wikiConfig, gallery, buttonEmoji);
 
             return await smartReply({
                 content: "",
