@@ -853,6 +853,13 @@ function minutesValue(ms) {
     return String(Number.isFinite(value) ? Number(value.toFixed(2)) : 0);
 }
 
+// Accepts a custom emoji mention (<:name:id> / <a:name:id>) or a bare ID.
+function normalizeEmojiId(value) {
+    const text = String(value || "").trim();
+    const match = text.match(/^<a?:?([A-Za-z0-9_~]+):(\d+)>$/);
+    return match ? match[2] : text;
+}
+
 function toEntryList(universes) {
     if (universes === undefined || universes === null) return [];
     return Array.isArray(universes) ? universes : [universes];
@@ -1812,11 +1819,9 @@ async function handleAdminModal(interaction) {
     } else if (type === "speedrun") {
         const selected = interaction.fields.getCheckboxGroup("speedrunGames");
         const available = SPEEDRUN_GAMES.map(game => game.value);
-        const emojiId = interaction.fields.getTextInputValue("speedrunEmoji").trim();
+        const emojiId = normalizeEmojiId(interaction.fields.getTextInputValue("speedrunEmoji"));
         if (emojiId && !/^\d{17,20}$/.test(emojiId)) {
-            errorMessage = "The emoji ID must be a numeric Discord emoji ID.";
-        } else if (emojiId && interaction.client?.emojis?.cache?.size && !interaction.client.emojis.cache.has(emojiId)) {
-            errorMessage = "The bot cannot see an emoji with that ID. Make sure it is from a server the bot is in.";
+            errorMessage = "The emoji must be a custom emoji or its numeric ID.";
         } else {
             saveOk = setServerOverrides(guildId, {
                 speedrunGames: available.filter(value => selected.includes(value)),
@@ -2035,11 +2040,9 @@ async function handleAdminModal(interaction) {
             }
         }
     } else if (type === "contribs") {
-        const emojiId = interaction.fields.getTextInputValue("contribsEmoji").trim();
+        const emojiId = normalizeEmojiId(interaction.fields.getTextInputValue("contribsEmoji"));
         if (emojiId && !/^\d{17,20}$/.test(emojiId)) {
-            errorMessage = "The emoji ID must be a numeric Discord emoji ID.";
-        } else if (emojiId && interaction.client?.emojis?.cache?.size && !interaction.client.emojis.cache.has(emojiId)) {
-            errorMessage = "The bot cannot see an emoji with that ID. Make sure it is from a server the bot is in.";
+            errorMessage = "The emoji must be a custom emoji or its numeric ID.";
         } else {
             saveOk = setServerOverrides(guildId, { contribsEmoji: emojiId || null });
         }
