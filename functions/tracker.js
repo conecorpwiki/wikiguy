@@ -244,8 +244,10 @@ async function checkTracker(client, game) {
             }
         }
 
-        // Trackers only run when this server enabled the visit tracker in /setup.
-        if (!getServerFeature(channel.guildId, 'visitTracker')) return;
+        // One poll serves both aspects; each part checks its own feature.
+        const canVisit = getServerFeature(channel.guildId, 'visitTracker');
+        const canUpdate = getServerFeature(channel.guildId, 'updateTracker');
+        if (!canVisit && !canUpdate) return;
         const settings = getTrackerConfig(channel.guildId);
         const pingRoleId = getTrackerRoleId(channel.guildId);
         const visitPingRoleId = getVisitPingRoleId(channel.guildId);
@@ -277,7 +279,7 @@ async function checkTracker(client, game) {
         if (newPlaceIds.length > 0) {
             record.placeIds = currentPlaceIds;
             hasChanges = true;
-            if (announceUpdates) {
+            if (canUpdate && announceUpdates) {
                 const newPlacesList = newPlaceIds.map(id => {
                     const name = currentPlaceMap[id] || `Unknown Place (${id})`;
                     return `- [${name}](<https://www.roblox.com/games/${id}>)`;
@@ -313,13 +315,13 @@ async function checkTracker(client, game) {
         }
 
         if (Array.isArray(record.pendingUpdates) && record.pendingUpdates.length > 0) {
-            if (await flushUpdateBatch(channel, record, Date.now(), updatePing && Boolean(pingRoleId) && announceUpdates, settings)) hasChanges = true;
+            if (await flushUpdateBatch(channel, record, Date.now(), canUpdate && updatePing && Boolean(pingRoleId) && announceUpdates, settings)) hasChanges = true;
         }
 
         if (subplaceUpdates.length > 0) {
             for (const place of subplaceUpdates) {
                 const when = `<t:${Math.floor(new Date(place.updated).getTime() / 1000)}:R>`;
-                if (announceUpdates) {
+                if (canUpdate && announceUpdates) {
                     await channel.send(`**${record.name}**'s subplace [${place.name || `Place ${place.id}`}](<https://www.roblox.com/games/${place.id}>) updated ${when}!`);
                 }
             }
@@ -336,7 +338,7 @@ async function checkTracker(client, game) {
             if (nextMilestone > record.lastVisit) {
                 record.lastVisit = nextMilestone;
                 hasChanges = true;
-                if (announceVisits) {
+                if (canVisit && announceVisits) {
                     // No role configured means no pings at all.
                     const roleId = visitPing && visitPingRoleId ? visitPingRoleId : null;
                     await channel.send(`${roleId ? `<@&${roleId}> ` : ""}**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);
@@ -380,7 +382,7 @@ function startTracker(client) {
                     UPLOAD?.guildId,
                     ...getConfiguredGuildIds()
                 ].filter(Boolean);
-                if (trackerGuilds.some(id => getServerFeature(id, "visitTracker"))) {
+                if (trackerGuilds.some(id => getServerFeature(id, "visitTracker") || getServerFeature(id, "updateTracker"))) {
                     warned = false;
                     for (const game of getGames()) await checkTracker(client, game);
                 }

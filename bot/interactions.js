@@ -238,6 +238,7 @@ async function getCategoryChoices(wikiConfig, prefix) {
         const params = new URLSearchParams({
             action: 'query',
             format: 'json',
+            formatversion: '2',
             list: 'allcategories',
             acprefix: String(prefix || '').trim(),
             aclimit: '25',
@@ -249,10 +250,14 @@ async function getCategoryChoices(wikiConfig, prefix) {
         });
         if (!res.ok) return [];
         const json = await res.json();
-        // Categories with members, even without a category page.
+        // Older wikis return the name as `*`, some as `category`, newer as `name`.
         return (json.query?.allcategories || [])
-            .filter(category => Number(category.size) > 0)
-            .map(category => ({ name: String(category.name).slice(0, 100), value: category.name }));
+            .map(category => ({
+                name: String(category.name ?? category.category ?? category["*"] ?? ""),
+                size: category.size
+            }))
+            .filter(category => category.name && (category.size === undefined || Number(category.size) > 0))
+            .map(category => ({ name: category.name.slice(0, 100), value: category.name }));
     } catch (err) {
         console.warn("Failed to fetch categories:", err.message);
         return [];

@@ -141,15 +141,35 @@ const EXPORT_SECTIONS = {
 };
 
 // Short explanations for the features checkbox group.
+const FEATURE_LABELS = {
+    inlineText: "Inline text",
+    visitTracker: "Visit tracker",
+    updateTracker: "Update tracker",
+    eventTracker: "Event tracker",
+    discordEvents: "Create Discord events for new game events",
+    contributionScores: "Contribution score leaderboard",
+    deletionWatch: "Deletion watcher",
+    talkWatch: "Talk page watcher",
+    uploads: "Uploads"
+};
+
 const FEATURE_DESCRIPTIONS = {
     inlineText: "Reply to [[Page]] and {{Template}} messages",
-    visitTracker: "Post Roblox visit milestones and game updates",
+    visitTracker: "Post Roblox visit milestones",
+    updateTracker: "Post game update announcements",
     eventTracker: "Post Roblox experience events",
     discordEvents: "Mirror Roblox events as Discord scheduled events",
+    contributionScores: "View wiki contribution scores. Requires ContributionScores extension.",
     deletionWatch: "Post new pages in the deletion category",
     talkWatch: "Mirror new talk page topics",
     uploads: "Allow files to be uploaded with /upload"
 };
+
+// Display order, with updateTracker right after visitTracker.
+const FEATURE_ORDER = [
+    "inlineText", "visitTracker", "updateTracker", "eventTracker",
+    "discordEvents", "contributionScores", "deletionWatch", "talkWatch", "uploads"
+];
 
 // admin itself is always available, so it is not a toggle.
 const TOGGLEABLE_COMMANDS = Object.keys(COMMANDS).filter(name => name !== "setup");
@@ -169,7 +189,9 @@ function getModalCommands(guildId) {
 }
 
 function getAvailableFeatures(guildId) {
-    return Object.keys(FEATURES).filter(name => isFeatureAvailableInServer(guildId, name));
+    // updateTracker exists even when config.js does not list it.
+    const names = [...new Set([...FEATURE_ORDER, ...Object.keys(FEATURES)])];
+    return names.filter(name => isFeatureAvailableInServer(guildId, name));
 }
 
 function hasAdminAccess(interaction) {
@@ -275,6 +297,8 @@ function buildPanel(guild, note = null) {
     }
     if (getServerFeature(guild.id, "visitTracker")) {
         configOptions.push({ label: "Visit tracker", value: "tracker", description: "Visit milestones, frequency and universes", emoji: "🎮" });
+    }
+    if (getServerFeature(guild.id, "updateTracker")) {
         configOptions.push({ label: "Update tracker", value: "updatetracker", description: "Update announcements, pings and channels", emoji: "🔄" });
     }
     if (getServerFeature(guild.id, "eventTracker")) {
@@ -999,7 +1023,7 @@ function buildModal(type, guild) {
                 checkboxGroup({
                     id: "features",
                     options: getAvailableFeatures(guild.id).map(name => ({
-                        label: name,
+                        label: FEATURE_LABELS[name] || name,
                         value: name,
                         description: FEATURE_DESCRIPTIONS[name],
                         default: getServerFeature(guild.id, name)

@@ -39,30 +39,61 @@ async function getRandomRootPage(wikiConfig) {
 
 // A random page that belongs to a category (Special:RandomInCategory).
 async function getRandomCategoryMember(categoryTitle, wikiConfig) {
-    const title = /^Category:/i.test(categoryTitle) ? categoryTitle : `Category:${categoryTitle}`;
-    const params = new URLSearchParams({
-        action: "query",
-        format: "json",
-        list: "categorymembers",
-        cmtitle: title,
-        cmlimit: "500",
-        cmprop: "title|type"
-    });
+    const name = String(categoryTitle || "").trim().replace(/_/g, " ").replace(/^Category:\s*/i, "");
+    if (!name) return null;
 
-    try {
+    const fetchMembers = async categoryName => {
+        // Underscores keep titles with spaces exact.
+        const title = `Category:${categoryName}`.replace(/ /g, "_");
+        const params = new URLSearchParams({
+            action: "query",
+            format: "json",
+            list: "categorymembers",
+            cmtitle: title,
+            cmlimit: "500",
+            cmprop: "title|type"
+        });
         const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, { headers: { "User-Agent": getBotUserAgent() } });
         if (!res.ok) return null;
         await assertJsonResponse(res);
-
-        const members = ((await res.json()).query?.categorymembers || [])
+        return ((await res.json()).query?.categorymembers || [])
             // A subcategory would just show another category page.
             .filter(member => member.type !== "subcat" && !/^Category:/i.test(member.title));
-        if (members.length === 0) return null;
+    };
+
+    try {
+        let members = await fetchMembers(name);
+        if (!members || members.length === 0) {
+            // Titles are case-sensitive after the first letter, so retry with
+            // the canonical capitalisation from the category list.
+            const canonical = await findCanonicalCategory(name, wikiConfig);
+            if (canonical && canonical !== name) {
+                members = await fetchMembers(canonical);
+            }
+        }
+        if (!members || members.length === 0) return null;
         return members[Math.floor(Math.random() * members.length)].title;
     } catch (err) {
         console.warn("getRandomCategoryMember failed:", err.message);
         return null;
     }
+}
+
+async function findCanonicalCategory(name, wikiConfig) {
+    const firstWord = name.split(/\s+/)[0];
+    const params = new URLSearchParams({
+        action: "query",
+        format: "json",
+        formatversion: "2",
+        list: "allcategories",
+        acprefix: firstWord,
+        aclimit: "500"
+    });
+    const res = await fetch(`${wikiConfig.apiEndpoint}?${params.toString()}`, { headers: { "User-Agent": getBotUserAgent() } });
+    if (!res.ok) return null;
+    const categories = (await res.json()).query?.allcategories || [];
+    const names = categories.map(category => String(category.name ?? category.category ?? category["*"] ?? ""));
+    return names.find(categoryName => categoryName.toLowerCase() === name.toLowerCase()) || null;
 }
 
 module.exports = { getRandomPage, getRandomRootPage, getRandomCategoryMember };
