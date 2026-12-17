@@ -40,7 +40,8 @@ const FEATURES = {
     discordEvents: false,
     deletionWatch: false,
     talkWatch: false,
-    uploads: false
+    uploads: false,
+    contributionScores: true
 };
 
 // User IDs allowed to use /setup even without Manage Server.

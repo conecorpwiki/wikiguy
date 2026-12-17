@@ -69,6 +69,7 @@ const RESET_ID = "admin:reset";
 const EXPORT_ID = "admin:export";
 const BACK_ID = "admin:back";
 const CONFIG_SELECT = "admin:select:config";
+const MISC_SELECT = "admin:select:misc";
 
 // Each opened modal gets a unique nonce, bound to the server it was built for,
 // so a submission from another server (or an old form) can never be applied.
@@ -276,7 +277,6 @@ function buildPanel(guild, note = null) {
     if (getServerFeature(guild.id, "contributionScores")) {
         configOptions.push({ label: "Contribs", value: "contribs", description: "Configure the contribution score leaderboard", emoji: "📊" });
     }
-    configOptions.push({ label: "Permissions", value: "permissions", description: "Configure permissions for specific actions", emoji: "🔐" });
     if (getServerCommandEnabled(guild.id, "upload")) {
         configOptions.push({ label: "Upload", value: "upload", description: "Configure file uploads for the DOORS Wiki", emoji: "📎" });
     }
@@ -286,7 +286,6 @@ function buildPanel(guild, note = null) {
     if (getServerFeature(guild.id, "deletionWatch")) {
         configOptions.push({ label: "Deletion watcher", value: "deletionwatcher", description: "Configure candidates for deletion watcher for the DOORS Wiki", emoji: "🗑️" });
     }
-    configOptions.push({ label: "User lookup", value: "userlookup", description: "Configure user profile settings", emoji: "🔎" });
 
     if (configOptions.length > 0) {
         container.addActionRowComponents(
@@ -298,6 +297,30 @@ function buildPanel(guild, note = null) {
                     .setMaxValues(1)
                     .setRequired(false)
                     .addOptions(configOptions.slice(0, 25).map(option => ({
+                        label: option.label.slice(0, 100),
+                        value: option.value,
+                        description: option.description.slice(0, 100),
+                        emoji: { name: option.emoji }
+                    })))
+            )
+        );
+    }
+
+    // Miscellaneous settings live in their own select.
+    const miscOptions = [];
+miscOptions.push({ label: "Permissions", value: "permissions", description: "Configure permissions for specific actions", emoji: "🔐" });
+miscOptions.push({ label: "User lookup", value: "userlookup", description: "Configure user profile settings", emoji: "🔎" });
+
+    if (miscOptions.length > 0) {
+        container.addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+                new StringSelectMenuBuilder()
+                    .setCustomId(MISC_SELECT)
+                    .setPlaceholder("Miscellaneous bot settings...")
+                    .setMinValues(0)
+                    .setMaxValues(1)
+                    .setRequired(false)
+                    .addOptions(miscOptions.slice(0, 25).map(option => ({
                         label: option.label.slice(0, 100),
                         value: option.value,
                         description: option.description.slice(0, 100),
@@ -2248,7 +2271,7 @@ async function handleAdminInteraction(interaction) {
         return interaction.editReply(buildPanelPayload(interaction.guild, { note: notes.join(" ") })).then(() => true).catch(() => true);
     }
 
-    if (interaction.isStringSelectMenu?.() && interaction.customId === CONFIG_SELECT) {
+    if (interaction.isStringSelectMenu?.() && [CONFIG_SELECT, MISC_SELECT].includes(interaction.customId)) {
         if (!hasAdminAccess(interaction)) return true;
         const type = interaction.values[0];
         if (!type) {

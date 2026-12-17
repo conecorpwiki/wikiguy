@@ -34,6 +34,7 @@ const {
     getUserLookupConfig,
     getInterwikiRoles,
     getInterwikiUsers,
+    getServerFeature,
     isWikiEnabled
 } = require("../functions/serverConfig.js");
 const {
@@ -65,7 +66,7 @@ const SINGLE_WIKI_KEY = Object.keys(WIKIS).length === 1 ? Object.keys(WIKIS)[0] 
 function isContribScoreEnabled(guildId) {
     // DMs have no server configuration, and /contribs is registered there.
     if (!guildId) return true;
-    return getServerCommandEnabled(guildId, 'contribs');
+    return getServerCommandEnabled(guildId, 'contribs') && getServerFeature(guildId, 'contributionScores');
 }
 
 function getRequestedWikiOption(interaction) {
@@ -687,7 +688,9 @@ function buildUserEmbed(profile, wikiConfig, discordId = null) {
 }
 
 async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, botMessageToEdit = null, buttonEmoji = null) {
-    if (String(rawPageName).trim().toLowerCase() === "special:contributionscores") {
+    // Only intercept the special page while contribution scores are enabled;
+    // otherwise it is handled like any other page.
+    if (String(rawPageName).trim().toLowerCase() === "special:contributionscores" && isContribScoreEnabled(messageOrInteraction.guildId)) {
         return await handleContribScoresRequest(messageOrInteraction, {
             toggleContribScore: isContribScoreEnabled(messageOrInteraction.guildId),
             emoji: getContribsEmoji(messageOrInteraction.guildId),

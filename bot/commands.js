@@ -388,6 +388,8 @@ function buildGuildCommands(guildId) {
 
     for (const base of commands) {
         if (!getServerCommandEnabled(guildId, base.name)) continue;
+        // /contribs only exists while contribution scores are enabled.
+        if (base.name === 'contribs' && !getServerFeature(guildId, 'contributionScores')) continue;
         const command = structuredClone(base);
         command.options = applyWikiChoices(command.options, wikiChoices, command.name !== 'random');
         if (command.name === 'speedrun') {
@@ -436,6 +438,7 @@ function buildDmCommands() {
 
     for (const base of commands) {
         if (base.name === 'setup') continue;
+        if (base.name === 'contribs' && !getServerFeature(null, 'contributionScores')) continue;
         const command = structuredClone(base);
         // Keep the wiki option even with a single wiki, and drop ephemeral.
         command.options = stripEphemeral(applyWikiChoices(command.options, wikiChoices, base.name !== 'random', true));
