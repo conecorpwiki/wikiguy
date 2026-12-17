@@ -695,15 +695,16 @@ const userGroupOptions = new Map();
 async function loadUserGroups(guildId) {
     const wiki = getServerWiki(guildId, getDefaultWikiKey(guildId));
     const groups = await getWikiUserGroups(wiki);
-    if (groups.length > 0) userGroupOptions.set(guildId, groups.slice(0, MAX_CHECKBOX_OPTIONS));
+    // 10 per checkbox group, 4 groups fit next to the checkbox.
+    if (groups.length > 0) userGroupOptions.set(guildId, groups.slice(0, MAX_CHECKBOX_OPTIONS * 4));
 }
 
 function getUserGroupOptions(guildId) {
     const groups = userGroupOptions.get(guildId);
     if (groups && groups.length > 0) {
-        return groups.slice(0, MAX_CHECKBOX_OPTIONS).map(name => ({ value: name, label: name.replace(/-/g, " ") }));
+        return groups.map(name => ({ value: name, label: name.replace(/-/g, " ") }));
     }
-    return USER_GROUP_OPTIONS.slice(0, MAX_CHECKBOX_OPTIONS);
+    return USER_GROUP_OPTIONS;
 }
 
 // Individual games for the Speedrun configuration modal.
@@ -1030,21 +1031,37 @@ function buildModal(type, guild) {
         );
     } else if (type === "userlookup") {
         const lookup = getUserLookupConfig(guild.id);
-        modal.setTitle("User lookup").addLabelComponents(
+        const options = getUserGroupOptions(guild.id);
+        // Discord allows 10 options per checkbox group and 5 components per
+        // modal, so the list continues in extra groups (4 groups max).
+        const chunks = [];
+        for (let index = 0; index < options.length && chunks.length < 4; index += MAX_CHECKBOX_OPTIONS) {
+            chunks.push(options.slice(index, index + MAX_CHECKBOX_OPTIONS));
+        }
+
+        const labels = [
             new LabelBuilder().setLabel("Exclude implicit groups").setCheckboxComponent(
                 new CheckboxBuilder().setCustomId("excludeImplicit").setDefault(lookup.excludeImplicitGroups)
-            ),
-            new LabelBuilder().setLabel("Groups to show").setDescription("From the wiki (max 10)").setCheckboxGroupComponent(
-                checkboxGroup({
-                    id: "groups",
-                    options: getUserGroupOptions(guild.id).map(group => ({
-                        label: group.label,
-                        value: group.value,
-                        default: !lookup.hiddenGroups.includes(group.value)
-                    }))
-                })
             )
-        );
+        ];
+        chunks.forEach((chunk, index) => {
+            labels.push(
+                new LabelBuilder()
+                    .setLabel(index === 0 ? "Groups to show" : `Groups to show (${index + 1})`)
+                    .setDescription(`From the wiki (${index === 0 ? "max 10 each" : "continued"})`)
+                    .setCheckboxGroupComponent(
+                        checkboxGroup({
+                            id: `groups${index}`,
+                            options: chunk.map(group => ({
+                                label: group.label,
+                                value: group.value,
+                                default: !lookup.hiddenGroups.includes(group.value)
+                            }))
+                        })
+                    )
+            );
+        });
+        modal.setTitle("User lookup").addLabelComponents(labels);
     } else if (type === "import") {
         modal.setTitle("Import configuration").addLabelComponents(
             new LabelBuilder().setLabel("Configuration code").setTextInputComponent(
@@ -1638,8 +1655,18 @@ async function handleAdminModal(interaction) {
             saveOk = setServerOverrides(guildId, { cosmeticWiki: key });
         }
     } else if (type === "userlookup") {
-        const selected = interaction.fields.getCheckboxGroup("groups");
-        const shown = getUserGroupOptions(guildId).map(group => group.value);
+        const options = getUserGroupOptions(guildId);
+        const chunks = [];
+        for (let index = 0; index < options.length && chunks.length < 4; index += MAX_CHECKBOX_OPTIONS) {
+            chunks.push(options.slice(index, index + MAX_CHECKBOX_OPTIONS));
+        }
+
+        const selected = [];
+        chunks.forEach((chunk, index) => {
+            selected.push(...interaction.fields.getCheckboxGroup(`groups${index}`));
+        });
+
+        const shown = chunks.flat().map(group => group.value);
         const existingHidden = getUserLookupConfig(guildId).hiddenGroups;
         saveOk = setServerOverrides(guildId, {
             excludeImplicitGroups: interaction.fields.getCheckbox("excludeImplicit"),

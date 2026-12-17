@@ -14,10 +14,15 @@ async function getUserSocials(username, wikiConfig) {
             signal: AbortSignal.timeout(5000)
         });
         if (!response.ok) return null;
+
         const json = await response.json();
+        if (json.error) return null;
+
         // This extension returns query as an array.
         const entry = Array.isArray(json.query) ? json.query[0] : json.query;
-        return entry && typeof entry === "object" ? entry : null;
+        if (!entry || typeof entry !== "object") return null;
+        // Only useful when a Discord social exists.
+        return entry["profile-discord"] ? entry : null;
     } catch (error) {
         console.warn("Failed to fetch user socials:", error.message);
         return null;

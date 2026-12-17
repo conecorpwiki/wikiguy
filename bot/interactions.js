@@ -300,26 +300,28 @@ const sharp = (() => {
     }
 })();
 
-// Resolves a Discord username (from wiki socials) to a user ID.
+// Resolves a Discord username (from wiki socials) to a user ID. Cached users
+// first, then a member search when the GuildMembers intent allows it; with no
+// match the caller keeps the normal wiki link.
 async function resolveDiscordUserId(source, discordUsername) {
     const name = String(discordUsername || "").trim().toLowerCase();
     if (!name) return null;
 
-    const client = source.client;
-    const cached = client?.users?.cache?.find(user =>
+    const cached = source.client?.users?.cache?.find(user =>
         String(user.username || "").toLowerCase() === name ||
         String(user.globalName || "").toLowerCase() === name
     );
     if (cached) return cached.id;
 
-    // Member search needs the GuildMembers intent; fail quietly without it.
     const guild = source.guild;
-    if (guild?.members?.fetch) {
+    if (guild?.members && typeof guild.members.search === "function") {
         try {
-            const found = await guild.members.fetch({ query: discordUsername, limit: 1 });
-            return found.first()?.id || null;
+            const members = await guild.members.search({ query: discordUsername, limit: 10 });
+            const member = members?.first?.();
+            if (member) return member.id;
         } catch (error) {
-            console.warn("Could not look up the Discord user:", error.message);
+            // Missing intent or permissions: fall back to the wiki link.
+            console.warn("Could not search members for the Discord user:", error.message);
         }
     }
     return null;
