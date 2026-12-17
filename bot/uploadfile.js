@@ -400,6 +400,8 @@ async function handleUploadModal(interaction) {
             guildId: interaction.guildId,
             wikiKey,
             targetWikiKeys,
+            // Bind the approval to the endpoints the requester previewed.
+            targetEndpoints: Object.fromEntries(targetWikiKeys.map(key => [key, getServerWiki(UPLOAD?.guildId, key)?.apiEndpoint || null])),
             license,
             description,
             categories: [],
@@ -847,6 +849,18 @@ async function handleUploadButton(interaction) {
         if (unavailable.length > 0) {
             return interaction.reply({
                 content: `Cannot upload: ${unavailable.map(key => `\`${key}\``).join(", ")} is no longer available in this server. Run /upload again.`,
+                flags: MessageFlags.Ephemeral
+            }).catch(() => {});
+        }
+
+        // Or its endpoint changed, so the preview no longer shows the target.
+        const changed = pending.targetWikiKeys.filter(key =>
+            pending.targetEndpoints && pending.targetEndpoints[key] !== undefined &&
+            catalogue[key].apiEndpoint !== pending.targetEndpoints[key]
+        );
+        if (changed.length > 0) {
+            return interaction.reply({
+                content: `Cannot upload: ${changed.map(key => `\`${catalogue[key].name || key}\``).join(", ")} changed since the preview. Run /upload again.`,
                 flags: MessageFlags.Ephemeral
             }).catch(() => {});
         }
