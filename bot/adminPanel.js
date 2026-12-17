@@ -68,6 +68,7 @@ const MODAL_PREFIX = "admin:modal:";
 const RESET_ID = "admin:reset";
 const EXPORT_ID = "admin:export";
 const BACK_ID = "admin:back";
+const CONFIG_SELECT = "admin:select:config";
 
 // Each opened modal gets a unique nonce, bound to the server it was built for,
 // so a submission from another server (or an old form) can never be applied.
@@ -255,38 +256,50 @@ function buildPanel(guild, note = null) {
         { id: "features", label: "Customise features", emoji: "🧩", style: ButtonStyle.Secondary }
     ));
 
-    // Speedrun / tracker / contribs shortcuts.
-    const featureRow = [];
+    // One select for every configurable feature; picking an option opens its
+    // modal. Entries only appear when the feature/command is enabled here.
+    const configOptions = [];
     if (getServerCommandEnabled(guild.id, "speedrun")) {
-        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}speedrun`).setLabel("Speedrun").setEmoji("⏱️").setStyle(ButtonStyle.Secondary));
+        configOptions.push({ label: "Speedrun", value: "speedrun", description: "speedrun.com leaderboard integration", emoji: "⏱️" });
+    }
+    if (getServerCommandEnabled(guild.id, "cosmetic")) {
+        configOptions.push({ label: "Cosmetic", value: "cosmetic", description: "Outfit lookups for the untitled tag game wiki", emoji: "👕" });
     }
     if (getServerFeature(guild.id, "visitTracker")) {
-        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}tracker`).setLabel("Visit tracker").setEmoji("🎮").setStyle(ButtonStyle.Secondary));
+        configOptions.push({ label: "Visit tracker", value: "tracker", description: "Roblox visit milestones and update tracker", emoji: "🎮" });
     }
     if (getServerFeature(guild.id, "eventTracker")) {
-        featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}eventtracker`).setLabel("Event tracker").setEmoji("📅").setStyle(ButtonStyle.Secondary));
+        configOptions.push({ label: "Event tracker", value: "eventtracker", description: "Roblox experience events tracker", emoji: "📅" });
     }
-    featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}contribs`).setLabel("Contribs").setEmoji("📊").setStyle(ButtonStyle.Secondary));
-    featureRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}permissions`).setLabel("Permissions").setEmoji("🔐").setStyle(ButtonStyle.Secondary));
-    container.addActionRowComponents(new ActionRowBuilder().addComponents(featureRow.slice(0, 5)));
-
-    // Remaining server-specific editors.
-    const extraRow = [];
-    if (getServerCommandEnabled(guild.id, "cosmetic")) {
-        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}cosmetic`).setLabel("Cosmetic").setEmoji("👕").setStyle(ButtonStyle.Secondary));
-    }
+    configOptions.push(
+        { label: "Contribs", value: "contribs", description: "Score emoji", emoji: "📊" },
+        { label: "Permissions", value: "permissions", description: "Permissions for specific actions", emoji: "🔐" }
+    );
     if (getServerCommandEnabled(guild.id, "upload")) {
-        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}upload`).setLabel("Upload").setEmoji("📎").setStyle(ButtonStyle.Secondary));
+        configOptions.push({ label: "Upload", value: "upload", description: "Upload a file to wiki for the DOORS Wiki", emoji: "📎" });
     }
     if (getServerFeature(guild.id, "talkWatch")) {
-        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}talkwatcher`).setLabel("Talk watcher").setEmoji("💬").setStyle(ButtonStyle.Secondary));
+        configOptions.push({ label: "Talk watcher", value: "talkwatcher", description: "Main namespace talk page watcher for the DOORS Wiki", emoji: "💬" });
     }
     if (getServerFeature(guild.id, "deletionWatch")) {
-        extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}deletionwatcher`).setLabel("Deletion watcher").setEmoji("🗑️").setStyle(ButtonStyle.Secondary));
+        configOptions.push({ label: "Deletion watcher", value: "deletionwatcher", description: "Candidates for deletion watcher for the DOORS Wiki", emoji: "🗑️" });
     }
-    extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}userlookup`).setLabel("User lookup").setEmoji("🔎").setStyle(ButtonStyle.Secondary));
-    if (extraRow.length > 0) {
-        container.addActionRowComponents(new ActionRowBuilder().addComponents(extraRow));
+    configOptions.push({ label: "User lookup", value: "userlookup", description: "Groups shown in user profiles", emoji: "🔎" });
+
+    if (configOptions.length > 0) {
+        container.addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+                new StringSelectMenuBuilder()
+                    .setCustomId(CONFIG_SELECT)
+                    .setPlaceholder("More features bundled here...")
+                    .addOptions(configOptions.slice(0, 25).map(option => ({
+                        label: option.label.slice(0, 100),
+                        value: option.value,
+                        description: option.description.slice(0, 100),
+                        emoji: { name: option.emoji }
+                    })))
+            )
+        );
     }
 
     return container;
@@ -343,7 +356,7 @@ async function handleAdminCommand(interaction) {
         return interaction.reply({
             content: "This command can only be used in a server.",
             flags: MessageFlags.Ephemeral
-        }).catch(() => {});
+        }).catch(() => { });
     }
     // Either Manage Server or the ADMIN_USER_IDS allowlist grants access.
     const canManage = interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild);
@@ -351,7 +364,7 @@ async function handleAdminCommand(interaction) {
         return interaction.reply({
             content: "You do not have permission to use this command.",
             flags: MessageFlags.Ephemeral
-        }).catch(() => {});
+        }).catch(() => { });
     }
 
     try {
@@ -361,7 +374,7 @@ async function handleAdminCommand(interaction) {
         return interaction.reply({
             content: "Could not open the admin panel. Please try again later.",
             flags: MessageFlags.Ephemeral
-        }).catch(() => {});
+        }).catch(() => { });
     }
 }
 
@@ -658,7 +671,8 @@ function parseJsonFragment(raw) {
     return { error: `Invalid JSON: ${lastError.message}` };
 }
 
-function parseWikiMap(value) {    const map = {};
+function parseWikiMap(value) {
+    const map = {};
     for (const rawLine of String(value || "").split(/\r?\n/)) {
         const line = rawLine.trim();
         if (!line || line === "{" || line === "}") continue;
@@ -828,11 +842,11 @@ function buildModal(type, guild) {
                 checkboxGroup({
                     id: "speedrunGames",
                     options: SPEEDRUN_GAMES.map(game => ({
-                            label: game.label,
-                            value: game.value,
-                            description: game.description,
-                            default: isSpeedrunGameEnabled(guild.id, game.value)
-                        }))
+                        label: game.label,
+                        value: game.value,
+                        description: game.description,
+                        default: isSpeedrunGameEnabled(guild.id, game.value)
+                    }))
                 })
             ),
             new LabelBuilder().setLabel("Button emoji ID (empty = default)").setTextInputComponent(
@@ -1118,7 +1132,7 @@ async function refreshPanel(interaction, note = null) {
         await interaction.followUp({
             content: note || "Settings saved, but the panel could not be updated. Run /setup again.",
             flags: MessageFlags.Ephemeral
-        }).catch(() => {});
+        }).catch(() => { });
     }
 }
 
@@ -1127,7 +1141,7 @@ function replyError(interaction, content) {
     const payload = { content, flags: MessageFlags.Ephemeral };
     return (interaction.deferred || interaction.replied
         ? interaction.followUp(payload)
-        : interaction.reply(payload)).catch(() => {});
+        : interaction.reply(payload)).catch(() => { });
 }
 
 function replySaveError(interaction) {
@@ -1405,7 +1419,7 @@ async function handleAdminModal(interaction) {
     }
 
     // Acknowledge immediately so Discord never shows "Bot didn't respond in time".
-    await interaction.deferUpdate().catch(() => {});
+    await interaction.deferUpdate().catch(() => { });
 
     const rawId = interaction.customId.slice(MODAL_PREFIX.length);
     const separator = rawId.lastIndexOf(":");
@@ -1895,7 +1909,7 @@ async function handleAdminModal(interaction) {
             return replyError(interaction, "Nothing selected has saved settings to export.");
         }
         const code = exportConfig(filtered);
-        return interaction.editReply({ components: [buildExportView(interaction.guild, code)] }).catch(() => {});
+        return interaction.editReply({ components: [buildExportView(interaction.guild, code)] }).catch(() => { });
     } else if (type === "defaultwiki") {
         const key = interaction.fields.getStringSelectValues("defaultWiki")[0];
         saveOk = Boolean(key) && setServerOverrides(guildId, { defaultWiki: key });
@@ -1989,7 +2003,7 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId.startsWith(EDIT_PREFIX)) {
         if (!hasAdminAccess(interaction)) {
-            await interaction.reply({ content: "You are not allowed to configure this bot.", flags: MessageFlags.Ephemeral }).catch(() => {});
+            await interaction.reply({ content: "You are not allowed to configure this bot.", flags: MessageFlags.Ephemeral }).catch(() => { });
             return true;
         }
         const type = interaction.customId.slice(EDIT_PREFIX.length);
@@ -2003,7 +2017,7 @@ async function handleAdminInteraction(interaction) {
     if (interaction.isButton?.() && interaction.customId === EXPORT_ID) {
         if (!hasAdminAccess(interaction)) return true;
         if (getExportableSections(interaction.guildId).length === 0) {
-            await interaction.deferUpdate().catch(() => {});
+            await interaction.deferUpdate().catch(() => { });
             await refreshPanel(interaction, "Nothing to export yet: change a setting first.");
             return true;
         }
@@ -2018,7 +2032,7 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId === BACK_ID) {
         if (!hasAdminAccess(interaction)) return true;
-        await interaction.deferUpdate().catch(() => {});
+        await interaction.deferUpdate().catch(() => { });
         await refreshPanel(interaction);
         return true;
     }
@@ -2026,7 +2040,7 @@ async function handleAdminInteraction(interaction) {
     if (interaction.isButton?.() && interaction.customId === RESET_ID) {
         if (!hasAdminAccess(interaction)) return true;
         // Keep the panel, then ask for confirmation in an ephemeral follow-up.
-        await interaction.deferUpdate().catch(() => {});
+        await interaction.deferUpdate().catch(() => { });
         return interaction.followUp({
             components: [buildResetConfirm()],
             flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
@@ -2041,7 +2055,7 @@ async function handleAdminInteraction(interaction) {
     if (interaction.isButton?.() && interaction.customId === `${RESET_ID}:confirm`) {
         if (!hasAdminAccess(interaction)) return true;
         // Acknowledge this interaction before the remote calls.
-        await interaction.deferUpdate().catch(() => {});
+        await interaction.deferUpdate().catch(() => { });
         if (!resetServerOverrides(interaction.guildId)) {
             return interaction.followUp({ content: "Could not save your settings. Please try again later.", flags: MessageFlags.Ephemeral }).then(() => true).catch(() => true);
         }
@@ -2056,6 +2070,20 @@ async function handleAdminInteraction(interaction) {
         }
         // Replace the confirmation with the panel built from the reset values.
         return interaction.editReply(buildPanelPayload(interaction.guild, { note: notes.join(" ") })).then(() => true).catch(() => true);
+    }
+
+    if (interaction.isStringSelectMenu?.() && interaction.customId === CONFIG_SELECT) {
+        if (!hasAdminAccess(interaction)) return true;
+        const type = interaction.values[0];
+        // The group list comes from the wiki, so fetch it before opening.
+        if (type === "userlookup") await loadUserGroups(interaction.guildId);
+        const modal = buildModal(type, interaction.guild);
+        if (modal) {
+            await interaction.showModal(modal).catch(error =>
+                console.warn("Failed to show admin modal:", error.message)
+            );
+        }
+        return true;
     }
 
     return false;
