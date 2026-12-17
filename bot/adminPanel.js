@@ -1157,7 +1157,8 @@ const PERMISSION_LABELS = {
     [PermissionFlagsBits.ManageEvents]: "Manage Events",
     [PermissionFlagsBits.ManageWebhooks]: "Manage Webhooks",
     [PermissionFlagsBits.MentionEveryone]: "Mention Everyone",
-    [PermissionFlagsBits.ChangeNickname]: "Change Nickname"
+    [PermissionFlagsBits.ChangeNickname]: "Change Nickname",
+    [PermissionFlagsBits.ManageNicknames]: "Manage Nicknames"
 };
 
 async function getMissingBotPermissions(interaction, required) {
@@ -2065,8 +2066,27 @@ async function handleAdminModal(interaction) {
             if (type === "profile" && profileRollback && isPermissionError(error)) {
                 // Discord refused the change: restore the previous values.
                 setServerOverrides(guildId, profileRollback);
+
+                const attempted = [];
+                if (changed.includes("name")) attempted.push("nickname");
+                if (changed.includes("pfp")) attempted.push("server avatar");
+                if (changed.includes("banner")) attempted.push("server banner");
+                if (changed.includes("bio")) attempted.push("bio");
+
+                const missing = await getMissingBotPermissions(interaction, [
+                    PermissionFlagsBits.ChangeNickname,
+                    PermissionFlagsBits.ManageNicknames
+                ]);
+
                 await refreshPanel(interaction);
-                return replyError(interaction, `Discord rejected the profile update (${error.message}). Configure this action again.`);
+                return replyError(interaction, [
+                    `Discord rejected the profile update (${error.message}).`,
+                    `Tried to change: ${attempted.join(", ") || "profile"}.`,
+                    missing.length > 0
+                        ? `The bot is missing: ${missing.map(label => `**${label}**`).join(", ")}.`
+                        : "No profile permission looks missing, so Discord may be rate-limiting this change. Try again later.",
+                    "Configure this action again."
+                ].join("\n"));
             }
             note = `Saved, but Discord rejected the profile update: ${error.message}`;
         }
@@ -2166,7 +2186,11 @@ async function handleAdminInteraction(interaction) {
     if (interaction.isStringSelectMenu?.() && interaction.customId === CONFIG_SELECT) {
         if (!hasAdminAccess(interaction)) return true;
         const type = interaction.values[0];
-        if (!type) return true;
+        if (!type) {
+            // Nothing selected: still acknowledge so Discord does not time out.
+            await interaction.deferUpdate().catch(() => {});
+            return true;
+        }
         // The group list comes from the wiki, so fetch it before opening.
         if (type === "userlookup") await loadUserGroups(interaction.guildId);
         const modal = buildModal(type, interaction.guild);
