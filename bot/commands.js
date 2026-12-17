@@ -1,9 +1,8 @@
-const { WIKIS, COSMETIC, UPLOAD, SPEEDRUN_PRESETS } = require("../config.js");
+const { WIKIS, COSMETIC, UPLOAD } = require("../config.js");
 const {
     getEnabledWikiKeys,
     getServerWikis,
     getServerCommandEnabled,
-    getSpeedrunPresetEnabled,
     isSpeedrunGameEnabled,
     getServerFeature,
     isServerConfigured

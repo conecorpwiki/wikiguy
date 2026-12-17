@@ -50,18 +50,6 @@ const FEATURES = {
     uploads: false
 };
 
-// /speedrun presets. Each preset groups the speedrun subcommands it covers.
-const SPEEDRUN_PRESETS = {
-    conecorp: {
-        label: "CONECORP",
-        subcommands: ["sb64", "sr", "abj"]
-    },
-    "untitled-tag-game": {
-        label: "untitled tag game",
-        subcommands: ["utg", "ufg"]
-    }
-};
-
 // User IDs allowed to use /setup even without Manage Server.
 const ADMIN_USER_IDS = ["538674236127182866"];
 
@@ -89,7 +77,7 @@ const CONFIG_BACKUP = {
 //   wikiMap                - channel/category ID -> wiki key (replaces WIKI_MAP)
 //   commands               - { commandName: true/false }
 //   features               - { featureName: true/false }
-//   speedrunPresets        - ["conecorp"] (a { presetName: true/false } map also works)
+//   speedrunGames          - ["sb64", "sr", "abj"] games shown in /speedrun
 //   speedrunEmoji          - custom emoji ID for /speedrun buttons
 //   contribsEmoji          - custom emoji ID for /contribs score lists
 //   trackerRoleId          - role pinged by the Roblox tracker in this server
@@ -111,7 +99,6 @@ const editMe = {
         customWikis: {},
         commands: {},
         features: {},
-        speedrunPresets: [""],
         speedrunEmoji: null,
         trackerRoleId: null,
         deletionChannelId: null,
@@ -121,11 +108,6 @@ const editMe = {
     // DOORS Wiki server (/upload, deletion watcher, talk watcher)
     "1018420500839530536": {
         name: "DOORS Wiki",
-        defaultWiki: "doors-en",
-        wikis: [
-            "doors-en", "doors-zh", "doors-pt-br", "doors-fr",
-            "doors-pl", "doors-de", "doors-ru"
-        ],
         commands: {
             upload: true
         }
@@ -134,12 +116,9 @@ const editMe = {
     // untitled tag game server (/cosmetic, Roblox trackers)
     "996487363624710356": {
         name: "untitled tag game",
-        defaultWiki: "untitled-tag-game",
-        wikis: ["untitled-tag-game", "untitled-farming-game"],
         commands: {
             cosmetic: true
         },
-        speedrunPresets: ["untitled-tag-game"],
         trackerRoleId: "1360880411114209340"
     }
 };
@@ -230,7 +209,6 @@ module.exports = {
     WIKI_MAP: typeof WIKI_MAP !== "undefined" ? WIKI_MAP : undefined,
     COMMANDS,
     FEATURES,
-    SPEEDRUN_PRESETS,
     ADMIN_USER_IDS,
     CONFIG_BACKUP,
     editMe,

@@ -21,7 +21,6 @@ const SHORT_KEYS = {
     wikiMap: "wm",
     commands: "c",
     features: "f",
-    speedrunPresets: "sp",
     trackerRoleId: "tr",
     deletionChannelId: "dc",
     talkChannelId: "tc",
@@ -53,8 +52,7 @@ function compactConfig(config) {
     for (const [key, short] of Object.entries(SHORT_KEYS)) {
         const value = config?.[key];
         if (value === undefined || value === null || value === "") continue;
-        // An empty speedrun preset list is a real choice (all presets off).
-        if (Array.isArray(value) && value.length === 0 && key !== "speedrunPresets") continue;
+        if (Array.isArray(value) && value.length === 0) continue;
         if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
         out[short] = value;
     }
@@ -195,12 +193,6 @@ function sanitizeConfig(raw) {
     for (const key of ["commands", "features"]) {
         const map = sanitizeBooleanMap(raw[key]);
         if (map && Object.keys(map).length > 0) out[key] = map;
-    }
-    if (Array.isArray(raw.speedrunPresets)) {
-        out.speedrunPresets = [...new Set(raw.speedrunPresets.filter(name => typeof name === "string" && SETTING_PATTERN.test(name)))].slice(0, 20);
-    } else {
-        const presets = sanitizeBooleanMap(raw.speedrunPresets);
-        if (presets && Object.keys(presets).length > 0) out.speedrunPresets = presets;
     }
     if (Array.isArray(raw.speedrunGames)) {
         out.speedrunGames = [...new Set(raw.speedrunGames.filter(name => typeof name === "string" && SETTING_PATTERN.test(name)))].slice(0, 20);

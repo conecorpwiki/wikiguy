@@ -357,9 +357,21 @@ function isSvgUrl(value) {
     return /\.svg($|[?/])/i.test(String(value || ""));
 }
 
+function isPublicHttpUrl(value) {
+    try {
+        const url = new URL(String(value));
+        if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+        return isPublicHostname(url.hostname);
+    } catch {
+        return false;
+    }
+}
+
 async function resolvePageImage(imageUrl, imageSvgUrl) {
     // Only rasterize when there really is an SVG to convert.
-    if (!imageSvgUrl || !isSvgUrl(imageSvgUrl) || !sharp) return { url: imageUrl, files: [] };
+    if (!imageSvgUrl || !isSvgUrl(imageSvgUrl) || !sharp || !isPublicHttpUrl(imageSvgUrl)) {
+        return { url: imageUrl, files: [] };
+    }
     try {
         const res = await fetch(imageSvgUrl, {
             headers: { "User-Agent": getBotUserAgent() },

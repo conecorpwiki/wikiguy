@@ -55,9 +55,8 @@
 | `WIKI_MAP` | Optional map of Discord channel or category IDs to wiki keys. Without a channel/category match, the wiki marked `default: true` is used. If none is marked, the first wiki is used. A server can replace its map with the **Wiki configuration** editor in `/setup`. |
 | `COMMANDS` | Enables or disables slash commands globally. Set a command to `false` to prevent registration. Available commands are `speedrun`, `contribs`, `wiki`, `parse`, `user`, `random`, `cosmetic`, `admin`, and `upload`. `/upload` is registered only in `UPLOAD.guildId` and `/cosmetic` only in `COSMETIC.guildId`. |
 | `FEATURES` | Defaults for background features: `inlineText`, `visitTracker`, `eventTracker`, `discordEvents`, `deletionWatch`, `talkWatch`, and `uploads`. Servers override them with `editMe` or `/setup`. The Roblox trackers default to `false`. |
-| `SPEEDRUN_PRESETS` | Groups the `/speedrun` subcommands into presets (`CONECORP` = `sb64`/`sr`/`abj`, `untitled tag game` = `utg`/`ufg`). Servers can enable or disable each preset. |
 | `ADMIN_USER_IDS` | User IDs allowed to use `/setup` even without the **Manage Server** permission. |
-| `editMe` | Per-server configuration keyed by server ID (`default` applies everywhere): `name`, `pfp`, `bio`, `banner`, `defaultWiki`, `wikis`, `commands`, `features`, `speedrunPresets`, `trackerRoleId`. Anything saved with `/setup` overrides it. |
+| `editMe` | Per-server configuration keyed by server ID (`default` applies everywhere): `name`, `pfp`, `bio`, `banner`, `defaultWiki`, `wikis`, `commands`, `features`, `speedrunGames`, `trackerRoleId`. Anything saved with `/setup` overrides it. |
 | `UPLOAD` | Configures `/upload` (`guildId`, approval expiry, per-file and total size limits, MediaWiki session reuse). |
 | `COSMETIC` | Configures `/cosmetic` (`guildId`). |
 | `TRACKER` | Configures the Roblox visit/update tracker: `guildId`, `roleId`, `distribution` (Discord channel → Roblox universe IDs; entries may set `ping: false` or their own `frequency`), `frequency`, `updateBatchWindowMs`, `updatePingAfterMs`, `intervalMs`. |

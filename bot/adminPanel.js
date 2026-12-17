@@ -124,11 +124,11 @@ const EXPORT_SECTIONS = {
     customWikis: { label: "Custom wikis", description: "Presets added or removed with /admin", keys: ["customWikis", "removedWikis"] },
     commands: { label: "Commands", description: "Per-command toggles", keys: ["commands"] },
     features: { label: "Features", description: "Background feature toggles", keys: ["features"] },
-    speedrun: { label: "Speedrun", description: "Games, presets and button emoji", keys: ["speedrunGames", "speedrunPresets", "speedrunEmoji"] },
+    speedrun: { label: "Speedrun", description: "Games and button emoji", keys: ["speedrunGames", "speedrunEmoji"] },
     profile: { label: "Profile", description: "Nickname, bio, avatar and banner", keys: ["name", "bio", "pfp", "banner"] },
     upload: { label: "Upload", description: "Upload limits and expiry", keys: ["upload"] },
     tracker: { label: "Tracker", description: "Tracker settings and event tracker", keys: ["tracker", "eventTracker", "trackerRoleId"] },
-    watchers: { label: "Watchers", description: "Deletion and talk page channels", keys: ["deletionChannelId", "talkChannelId", "deletionCheckIntervalMs", "talkCheckIntervalMs", "talkWikis"] },
+    watchers: { label: "Watchers", description: "Deletion and talk page channels", keys: ["deletionChannelId", "talkChannelId", "deletionCheckIntervalMs", "talkCheckIntervalMs", "talkWikis", "deletionWiki"] },
     cosmetic: { label: "Cosmetic & contribs", description: "Cosmetic wiki and contribs score emoji", keys: ["cosmeticWiki", "contribsEmoji"] }
 };
 
@@ -1196,6 +1196,10 @@ function formatWikiCatalogue(guildId) {
 }
 
 function applyNewWikis(guildId, raw, setDefault) {
+    // The editor is prefilled with the whole catalogue and capped by Discord's
+    // field length; an unchanged (possibly truncated) value must not be parsed.
+    if (raw.trim() === formatWikiCatalogue(guildId).slice(0, 4000).trim()) return {};
+
     const parsedResult = parseJsonFragment(raw);
     if (parsedResult.error) {
         // Give the submitted text back so it is not lost.
@@ -1222,6 +1226,7 @@ function applyNewWikis(guildId, raw, setDefault) {
 
     let requestedDefault = null;
     const prepared = []; // { targetKey, data }
+    const preparedNames = new Set();
 
     for (const [rawKey, wiki] of entries) {
         if (!wiki || typeof wiki !== "object" || Array.isArray(wiki)) {
@@ -1264,6 +1269,10 @@ function applyNewWikis(guildId, raw, setDefault) {
         if (nameConflict) {
             return { error: `A wiki named \`${catalogue[nameConflict].name || name}\` already exists.` };
         }
+        if (preparedNames.has(name.toLowerCase())) {
+            return { error: `A wiki named \`${name}\` appears twice in this submission.` };
+        }
+        preparedNames.add(name.toLowerCase());
 
         const baseUrl = String(wiki.baseUrl || "").trim().replace(/\/+$/, "");
         const apiEndpoint = String(wiki.apiEndpoint || "").trim();

@@ -86,6 +86,8 @@ function getGalleryImageUrl(url, width = 800) {
 
     const hash2 = parts.pop();
     const hash1 = parts.pop();
+    // Unhashed upload paths (e.g. /images/Logo.svg) have no hash directories.
+    if (hash1.length !== 1 || hash2.length !== 2 || !hash2.startsWith(hash1)) return url;
     urlObj.pathname = [...parts, 'thumb', hash1, hash2, filename, `${width}px-${filename}.png`].join('/');
     return urlObj.href;
 }
@@ -358,11 +360,16 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
         if (isBadTitle(canonical)) return null;
         const extract = page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null;
         const fullImageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
+        const convertedImageUrl = getGalleryImageUrl(fullImageUrl);
+        const couldConvert = convertedImageUrl !== fullImageUrl;
         // SVGs can't be shown in a Discord embed: keep the wiki's PNG thumbnail
         // as the fallback, and hand the original SVG to callers that can
         // rasterize it themselves.
-        const imageUrl = getGalleryImageUrl(fullImageUrl);
-        const imageSvgUrl = imageUrl !== fullImageUrl ? fullImageUrl : null;
+        const isSvg = /\.svg($|[?/])/i.test(String(fullImageUrl || ""));
+        const imageUrl = couldConvert
+            ? convertedImageUrl
+            : (isSvg && page.thumbnail?.source ? page.thumbnail.source : fullImageUrl);
+        const imageSvgUrl = couldConvert ? fullImageUrl : null;
 
         const data = { extract, imageUrl, imageSvgUrl };
 

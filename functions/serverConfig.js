@@ -6,7 +6,6 @@ const {
     FEATURES,
     WIKIS,
     WIKI_MAP,
-    SPEEDRUN_PRESETS,
     ADMIN_USER_IDS,
     UPLOAD,
     COSMETIC,
@@ -43,10 +42,8 @@ const GUILD_LOCKED_FEATURES = {
     uploads: UPLOAD?.guildId
 };
 
-// Speedrun presets that only work in one server (Derik's).
-const GUILD_LOCKED_SPEEDRUN_PRESETS = {
-    "untitled-tag-game": COSMETIC?.guildId
-};
+// Speedrun games (sb64, sr, abj, utg, ufg) are available in every server;
+// each server picks them in the Speedrun configuration modal.
 
 let saved = {};
 
@@ -295,7 +292,8 @@ function resetServerOverrides(guildId) {
         } catch (error) {
             console.warn("Could not remove archived settings:", error.message);
         }
-        scheduleConfigBackup();
+        // Back up immediately so a pre-reset backup is never the newest one.
+        createBackup("after reset");
         return true;
     } catch (error) {
         console.error("Could not save server config:", error.message);
@@ -381,11 +379,6 @@ function isFeatureAvailableInServer(guildId, featureName) {
     return !lockedGuild || String(guildId) === String(lockedGuild);
 }
 
-function isSpeedrunPresetAvailableInServer(guildId, presetName) {
-    const lockedGuild = GUILD_LOCKED_SPEEDRUN_PRESETS[presetName];
-    return !lockedGuild || String(guildId) === String(lockedGuild);
-}
-
 function getServerFeature(guildId, featureName) {
     const lockedGuild = GUILD_LOCKED_FEATURES[featureName];
     if (lockedGuild && String(guildId) !== String(lockedGuild)) return false;
@@ -395,28 +388,10 @@ function getServerFeature(guildId, featureName) {
     return FEATURES[featureName] === true;
 }
 
-function getSpeedrunPresetEnabled(guildId, presetName) {
-    const lockedGuild = GUILD_LOCKED_SPEEDRUN_PRESETS[presetName];
-    if (lockedGuild && String(guildId) !== String(lockedGuild)) return false;
-    const config = getServerConfig(guildId);
-    const value = config.speedrunPresets;
-    // Both ["conecorp"] and { conecorp: true } are accepted.
-    if (Array.isArray(value)) return value.includes(presetName);
-    const flag = value?.[presetName];
-    return typeof flag === "boolean" ? flag : true;
-}
-
-// Individual games (sb64, sr, abj, utg, ufg). An explicit speedrunGames list
-// wins over the preset groups.
 function isSpeedrunGameEnabled(guildId, subcommand) {
-    const presetKey = Object.keys(SPEEDRUN_PRESETS)
-        .find(key => SPEEDRUN_PRESETS[key].subcommands.includes(subcommand));
-    const lockedGuild = presetKey ? GUILD_LOCKED_SPEEDRUN_PRESETS[presetKey] : null;
-    if (lockedGuild && guildId && String(guildId) !== String(lockedGuild)) return false;
-
     const config = getServerConfig(guildId);
-    if (Array.isArray(config.speedrunGames)) return config.speedrunGames.includes(subcommand);
-    return presetKey ? getSpeedrunPresetEnabled(guildId, presetKey) : true;
+    // Nothing is on until a server checks games in the Speedrun modal.
+    return Array.isArray(config.speedrunGames) && config.speedrunGames.includes(subcommand);
 }
 
 function getEnabledWikiKeys(guildId) {
@@ -783,11 +758,23 @@ async function applyServerProfile(guild, changedKeys = null) {
 // references to wikis that no longer exist so the name-based editor stays clean.
 function migrateSavedConfig(config) {
     let changed = false;
-    for (const entry of Object.values(config)) {
+    for (const [id, entry] of Object.entries(config)) {
         if (!entry || typeof entry !== "object") continue;
         const custom = entry.customWikis && typeof entry.customWikis === "object" ? entry.customWikis : {};
-        const catalogue = { ...WIKIS, ...custom };
-        for (const key of Array.isArray(entry.removedWikis) ? entry.removedWikis : []) delete catalogue[key];
+        // Effective catalogue for this server, including inherited entries.
+        const catalogue = {
+            ...WIKIS,
+            ...(editMe?.default?.customWikis || {}),
+            ...(editMe?.[id]?.customWikis || {}),
+            ...custom
+        };
+        for (const key of [
+            ...(editMe?.default?.removedWikis || []),
+            ...(editMe?.[id]?.removedWikis || []),
+            ...(Array.isArray(entry.removedWikis) ? entry.removedWikis : [])
+        ]) {
+            delete catalogue[key];
+        }
 
         if (Array.isArray(entry.wikis)) {
             const filtered = [...new Set(entry.wikis.filter(key => catalogue[key]))];
@@ -867,9 +854,7 @@ module.exports = {
     isCommandInAnyServer,
     isCommandAvailableInServer,
     isFeatureAvailableInServer,
-    isSpeedrunPresetAvailableInServer,
     getServerFeature,
-    getSpeedrunPresetEnabled,
     isSpeedrunGameEnabled,
     getEnabledWikiKeys,
     getServerWikis,

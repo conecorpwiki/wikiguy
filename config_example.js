@@ -43,12 +43,6 @@ const FEATURES = {
     uploads: false
 };
 
-// /speedrun presets: each preset groups the subcommands it covers.
-const SPEEDRUN_PRESETS = {
-    conecorp: { label: "CONECORP", subcommands: ["sb64", "sr", "abj"] },
-    "untitled-tag-game": { label: "untitled tag game", subcommands: ["utg", "ufg"] }
-};
-
 // User IDs allowed to use /setup even without Manage Server.
 const ADMIN_USER_IDS = ["538674236127182866"];
 
@@ -74,7 +68,7 @@ const editMe = {
         wikiMap: null,     // channel ID -> wiki key (null = use WIKI_MAP)
         commands: {},      // { commandName: true/false }
         features: {},      // { featureName: true/false }
-        speedrunPresets: [], // ["conecorp"] or { presetName: true/false }
+        speedrunGames: [], // ["sb64", "sr", "abj"]
         speedrunEmoji: null, // custom emoji ID for /speedrun buttons
         trackerRoleId: null, // role pinged by the Roblox tracker
         deletionChannelId: null, // falls back to DELETION_CHANNEL_ID
@@ -155,7 +149,6 @@ module.exports = {
     WIKI_MAP: typeof WIKI_MAP !== "undefined" ? WIKI_MAP : undefined,
     COMMANDS,
     FEATURES,
-    SPEEDRUN_PRESETS,
     ADMIN_USER_IDS,
     CONFIG_BACKUP,
     editMe,

@@ -50,6 +50,8 @@ const { getServerFeature } = require("../functions/serverConfig.js");
 
 const CATEGORY_TITLE = "Category:Candidates_for_deletion";
 let pollInProgress = false;
+// API endpoint the current state file belongs to.
+let stateWikiSource = null;
 const STATE_FILE = resolveStateFile("deletion-watch-state.json", ["deletion-watch-state.json"]);
 const MAX_MESSAGE_LENGTH = 2000;
 const HEADER = "## New pages for deletion";
@@ -137,6 +139,7 @@ function loadState() {
                 members: parsed.members.map(String),
                 forumThreadId: parsed.forumThreadId ? String(parsed.forumThreadId) : null,
                 messages,
+                wikiKey: parsed.wikiKey ? String(parsed.wikiKey) : null,
             };
         }
     } catch (err) {
@@ -150,7 +153,12 @@ function loadState() {
 function saveState(members, forumThreadId, messages) {
     const tempPath = `${STATE_FILE}.tmp`;
     try {
-        fs.writeFileSync(tempPath, JSON.stringify({ members, forumThreadId: forumThreadId || null, messages: messages || [] }, null, 2));
+        fs.writeFileSync(tempPath, JSON.stringify({
+            wikiKey: stateWikiSource,
+            members,
+            forumThreadId: forumThreadId || null,
+            messages: messages || []
+        }, null, 2));
         // Rename only after the write succeeded, so a failure keeps the last checkpoint.
         fs.renameSync(tempPath, STATE_FILE);
     } catch (err) {
@@ -525,8 +533,12 @@ async function checkForNewCandidates(client) {
     const titles = members.map(member => member.title);
     const currentMemberSet = new Set(titles);
     const state = loadState();
-    const previousMembers = state?.members ?? null; // null = fresh deployment
-    let trackedMessages = state?.messages ?? [];
+    // A different wiki source starts a fresh baseline, so notices from the old
+    // wiki are neither struck nor suppressed by the new one.
+    stateWikiSource = wikiConfig.apiEndpoint;
+    const sameWiki = state?.wikiKey === stateWikiSource;
+    const previousMembers = sameWiki ? state.members : null; // null = fresh deployment
+    let trackedMessages = sameWiki ? state.messages : [];
 
     // No state file means a fresh deployment: every current member counts as new,
     // so the first check is sent immediately instead of seeding silently.
