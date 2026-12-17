@@ -36,7 +36,9 @@ const SHORT_KEYS = {
     removedWikis: "rw",
     deletionCheckIntervalMs: "di",
     talkCheckIntervalMs: "ti",
-    talkWikis: "tw"
+    talkWikis: "tw",
+    excludeImplicitGroups: "ei",
+    hiddenGroups: "hg"
 };
 const LONG_KEYS = Object.fromEntries(Object.entries(SHORT_KEYS).map(([long, short]) => [short, long]));
 
@@ -225,6 +227,13 @@ function sanitizeConfig(raw) {
 
     if (Array.isArray(raw.talkWikis)) {
         out.talkWikis = [...new Set(raw.talkWikis.filter(key => typeof key === "string" && KEY_PATTERN.test(key)))].slice(0, 25);
+    }
+
+    if (typeof raw.excludeImplicitGroups === "boolean") {
+        out.excludeImplicitGroups = raw.excludeImplicitGroups;
+    }
+    if (Array.isArray(raw.hiddenGroups)) {
+        out.hiddenGroups = [...new Set(raw.hiddenGroups.filter(group => typeof group === "string" && SETTING_PATTERN.test(group)))].slice(0, 50);
     }
 
     const sanitizeDistribution = value => {

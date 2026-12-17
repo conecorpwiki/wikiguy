@@ -31,6 +31,7 @@ const {
     getServerWikis,
     getServerConfig,
     getContribsEmoji,
+    getUserLookupConfig,
     isWikiEnabled
 } = require("../functions/serverConfig.js");
 const {
@@ -298,6 +299,31 @@ const sharp = (() => {
         return null;
     }
 })();
+
+// Resolves a Discord username (from wiki socials) to a user ID.
+async function resolveDiscordUserId(source, discordUsername) {
+    const name = String(discordUsername || "").trim().toLowerCase();
+    if (!name) return null;
+
+    const client = source.client;
+    const cached = client?.users?.cache?.find(user =>
+        String(user.username || "").toLowerCase() === name ||
+        String(user.globalName || "").toLowerCase() === name
+    );
+    if (cached) return cached.id;
+
+    // Member search needs the GuildMembers intent; fail quietly without it.
+    const guild = source.guild;
+    if (guild?.members?.fetch) {
+        try {
+            const found = await guild.members.fetch({ query: discordUsername, limit: 1 });
+            return found.first()?.id || null;
+        } catch (error) {
+            console.warn("Could not look up the Discord user:", error.message);
+        }
+    }
+    return null;
+}
 
 // Rasterizes an SVG page image with sharp and attaches it, so the embed does
 // not depend on the wiki's thumbnail rendering. Falls back to the wiki's PNG.
@@ -577,14 +603,17 @@ async function handleMultiplePageRequests(pageRequests, messageOrInteraction, bo
     return buttonsResponse;
 }
 
-function buildUserEmbed(profile, wikiConfig) {
+function buildUserEmbed(profile, wikiConfig, discordId = null) {
     const container = new ContainerBuilder();
     const groupText = profile.groups.length > 1
         ? `${profile.groups.slice(0, -1).join(", ")} & ${profile.groups.at(-1)}`
         : profile.groups[0] || "";
     const groupLine = groupText ? `-# ${groupText}` : "";
+    const heading = discordId
+        ? `## <@${discordId}>`
+        : `## [@${profile.username}](${profile.profileUrl})`;
     const content = [
-        `## [@${profile.username}](${profile.profileUrl})`,
+        heading,
         groupLine,
         profile.content ? truncateContentToParagraphs(profile.content, 2, 500) : ""
     ].filter(Boolean).join("\n");
@@ -721,11 +750,13 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
         // page in the user namespace and must go through the page lookup.
         if (userMatch && !userMatch[1].includes("/")) {
             const username = userMatch[1].trim();
-            const profile = await getUserProfile(username, wikiConfig);
+            const profile = await getUserProfile(username, wikiConfig, getUserLookupConfig(messageOrInteraction.guildId));
             if (!profile) {
                 return await smartReply({ content: `User "${username}" not found on [${getWikiDisplayName(wikiConfig)}](<${wikiConfig.baseUrl}>).`, components: [], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
             }
-            const container = buildUserEmbed(profile, wikiConfig);
+            const discordId = await resolveDiscordUserId(messageOrInteraction, profile.discordUsername);
+            const container = buildUserEmbed(profile, wikiConfig, discordId);
+            // The heading may mention the user, so never allow pings.
             return await smartReply({ content: "", components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } });
         }
 

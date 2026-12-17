@@ -576,6 +576,17 @@ function removeCustomWiki(guildId, key) {
     }
 }
 
+// /user and [[User:X]] display options.
+function getUserLookupConfig(guildId) {
+    const config = getServerConfig(guildId);
+    return {
+        excludeImplicitGroups: config.excludeImplicitGroups !== false,
+        hiddenGroups: Array.isArray(config.hiddenGroups)
+            ? config.hiddenGroups.filter(group => typeof group === "string")
+            : []
+    };
+}
+
 function getWatcherChannel(guildId, kind) {
     const config = getServerConfig(guildId);
     const key = kind === "talk" ? "talkChannelId" : "deletionChannelId";
@@ -861,6 +872,7 @@ module.exports = {
     removeCustomWiki,
     setWikiMap,
     getWatcherChannel,
+    getUserLookupConfig,
     getUploadConfig,
     getTrackerConfig,
     getTrackerDistributions,

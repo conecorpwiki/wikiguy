@@ -29,6 +29,7 @@ const {
     isSpeedrunGameEnabled,
     getEnabledWikiKeys,
     getDefaultWikiKey,
+    getServerWiki,
     getServerProfile,
     getServerWikis,
     resolveWikiKey,
@@ -40,6 +41,7 @@ const {
     getWatcherInterval,
     getTalkWikis,
     getDeletionWiki,
+    getUserLookupConfig,
     setCustomWiki,
     removeWiki,
     getRemovedWikiKeys,
@@ -56,6 +58,7 @@ const {
 const { exportConfig, importConfig } = require("../functions/configTransfer.js");
 const { syncGuildCommands, COMMAND_DESCRIPTIONS } = require("./commands.js");
 const { getVersion } = require("./version.js");
+const { getWikiUserGroups } = require("../functions/user.js");
 
 const EDIT_PREFIX = "admin:edit:";
 const MODAL_PREFIX = "admin:modal:";
@@ -286,6 +289,7 @@ function buildPanel(guild, note = null) {
     if (getServerFeature(guild.id, "deletionWatch")) {
         extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}deletionwatcher`).setLabel("Deletion watcher").setEmoji("🗑️").setStyle(ButtonStyle.Secondary));
     }
+    extraRow.push(new ButtonBuilder().setCustomId(`${EDIT_PREFIX}userlookup`).setLabel("User lookup").setEmoji("🔎").setStyle(ButtonStyle.Secondary));
     if (extraRow.length > 0) {
         container.addActionRowComponents(new ActionRowBuilder().addComponents(extraRow));
     }
@@ -668,6 +672,40 @@ function getExportableSections(guildId) {
         .filter(([, section]) => section.keys.some(key => saved[key] !== undefined));
 }
 
+// MediaWiki groups offered in the User lookup configuration modal
+// (a checkbox group holds at most 10 options).
+const USER_GROUP_OPTIONS = [
+    { value: "bureaucrat", label: "Bureaucrat" },
+    { value: "sysop", label: "Administrator" },
+    { value: "interface-admin", label: "Interface administrator" },
+    { value: "bot", label: "Bot" },
+    { value: "rollbacker", label: "Rollbacker" },
+    { value: "patroller", label: "Patroller" },
+    { value: "autopatrolled", label: "Autopatrolled" },
+    { value: "checkuser", label: "Check user" },
+    { value: "oversight", label: "Oversight" },
+    { value: "confirmed", label: "Confirmed" }
+];
+
+// Discord's checkbox group limit.
+const MAX_CHECKBOX_OPTIONS = 10;
+// guildId -> group names fetched from that server's wiki.
+const userGroupOptions = new Map();
+
+async function loadUserGroups(guildId) {
+    const wiki = getServerWiki(guildId, getDefaultWikiKey(guildId));
+    const groups = await getWikiUserGroups(wiki);
+    if (groups.length > 0) userGroupOptions.set(guildId, groups.slice(0, MAX_CHECKBOX_OPTIONS));
+}
+
+function getUserGroupOptions(guildId) {
+    const groups = userGroupOptions.get(guildId);
+    if (groups && groups.length > 0) {
+        return groups.slice(0, MAX_CHECKBOX_OPTIONS).map(name => ({ value: name, label: name.replace(/-/g, " ") }));
+    }
+    return USER_GROUP_OPTIONS.slice(0, MAX_CHECKBOX_OPTIONS);
+}
+
 // Individual games for the Speedrun configuration modal.
 const SPEEDRUN_GAMES = [
     { value: "sb64", label: "sb64", description: "SUPER BLOX 64 leaderboards" },
@@ -986,6 +1024,23 @@ function buildModal(type, guild) {
                         value: key,
                         description: section.description,
                         default: true
+                    }))
+                })
+            )
+        );
+    } else if (type === "userlookup") {
+        const lookup = getUserLookupConfig(guild.id);
+        modal.setTitle("User lookup").addLabelComponents(
+            new LabelBuilder().setLabel("Exclude implicit groups").setCheckboxComponent(
+                new CheckboxBuilder().setCustomId("excludeImplicit").setDefault(lookup.excludeImplicitGroups)
+            ),
+            new LabelBuilder().setLabel("Groups to show").setDescription("From the wiki (max 10)").setCheckboxGroupComponent(
+                checkboxGroup({
+                    id: "groups",
+                    options: getUserGroupOptions(guild.id).map(group => ({
+                        label: group.label,
+                        value: group.value,
+                        default: !lookup.hiddenGroups.includes(group.value)
                     }))
                 })
             )
@@ -1582,6 +1637,18 @@ async function handleAdminModal(interaction) {
         } else {
             saveOk = setServerOverrides(guildId, { cosmeticWiki: key });
         }
+    } else if (type === "userlookup") {
+        const selected = interaction.fields.getCheckboxGroup("groups");
+        const shown = getUserGroupOptions(guildId).map(group => group.value);
+        const existingHidden = getUserLookupConfig(guildId).hiddenGroups;
+        saveOk = setServerOverrides(guildId, {
+            excludeImplicitGroups: interaction.fields.getCheckbox("excludeImplicit"),
+            // Keep hidden groups that are not listed right now.
+            hiddenGroups: [
+                ...existingHidden.filter(group => !shown.includes(group)),
+                ...shown.filter(group => !selected.includes(group))
+            ]
+        });
     } else if (type === "addwiki") {
         const raw = interaction.fields.getTextInputValue("wikiJson").trim();
         const parsedResult = parseJsonFragment(raw);
@@ -1845,7 +1912,10 @@ async function handleAdminInteraction(interaction) {
             await interaction.reply({ content: "You are not allowed to configure this bot.", flags: MessageFlags.Ephemeral }).catch(() => {});
             return true;
         }
-        const modal = buildModal(interaction.customId.slice(EDIT_PREFIX.length), interaction.guild);
+        const type = interaction.customId.slice(EDIT_PREFIX.length);
+        // The group list comes from the wiki, so fetch it before opening.
+        if (type === "userlookup") await loadUserGroups(interaction.guildId);
+        const modal = buildModal(type, interaction.guild);
         if (modal) await interaction.showModal(modal).catch(err => console.warn("Failed to show admin modal:", err.message));
         return true;
     }

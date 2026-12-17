@@ -96,6 +96,8 @@ const CONFIG_BACKUP = {
 //   deletionChannelId      - deletion watcher channel (falls back to config.js)
 //   deletionWiki           - wiki the deletion watcher reads (falls back to DELETION_WIKI)
 //   talkChannelId          - talk page watcher channel (falls back to config.js)
+//   excludeImplicitGroups  - hide implicit MediaWiki groups from /user
+//   hiddenGroups           - MediaWiki groups not shown in /user
 const editMe = {
     default: {
         name: "",
@@ -107,7 +109,7 @@ const editMe = {
         customWikis: {},
         commands: {},
         features: {},
-        speedrunPresets: ["conecorp"],
+        speedrunPresets: [""],
         speedrunEmoji: null,
         trackerRoleId: null,
         deletionChannelId: null,
