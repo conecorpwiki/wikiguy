@@ -19,6 +19,7 @@ const {
     TextInputBuilder,
     TextInputStyle
 } = require("discord.js");
+const crypto = require("crypto");
 const { WIKIS, COMMANDS, FEATURES } = require("../config.js");
 const {
     setServerOverrides,
@@ -61,6 +62,21 @@ const MODAL_PREFIX = "admin:modal:";
 const RESET_ID = "admin:reset";
 const EXPORT_ID = "admin:export";
 const BACK_ID = "admin:back";
+
+// Each opened modal gets a unique nonce, bound to the server it was built for,
+// so a submission from another server (or an old form) can never be applied.
+const issuedModals = new Map();
+const MODAL_TTL_MS = 15 * 60 * 1000;
+
+function createModalId(type, guildId) {
+    const nonce = crypto.randomBytes(3).toString("hex");
+    const now = Date.now();
+    for (const [key, value] of issuedModals) {
+        if (now - value.at > MODAL_TTL_MS) issuedModals.delete(key);
+    }
+    issuedModals.set(nonce, { type, guildId: String(guildId || ""), at: now });
+    return `${MODAL_PREFIX}${type}:${nonce}`;
+}
 
 // Prefilled JSON for the Add wiki modal. The example entry is dropped when it
 // is submitted unchanged.
@@ -712,7 +728,7 @@ function buildModal(type, guild) {
     const enabledWikis = getEnabledWikiKeys(guild.id);
     const catalogue = getServerWikis(guild.id);
     const defaultWiki = getDefaultWikiKey(guild.id);
-    const modal = new ModalBuilder().setCustomId(`${MODAL_PREFIX}${type}`);
+    const modal = new ModalBuilder().setCustomId(createModalId(type, guild.id));
 
     if (type === "profile") {
         modal.setTitle("Server profile").addLabelComponents(
@@ -1069,7 +1085,6 @@ function formatWikiCatalogue(guildId) {
             apiEndpoint: wiki.apiEndpoint,
             articlePath: wiki.articlePath,
             prefix: wiki.prefix || key,
-            ...(wiki.game && wiki.game !== "Custom" ? { game: wiki.game } : {}),
             ...(wiki.emoji ? { emoji: wiki.emoji } : {})
         };
     }
@@ -1129,11 +1144,14 @@ function applyNewWikis(guildId, raw, setDefault) {
         }
 
         if (!targetKey) {
-            // A new wiki: its key must be a valid short ID.
-            if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(rawKey)) {
-                return { error: `New wikis need a lowercase key like \`my-wiki\` (got \`${rawKey}\`).` };
+            // New wikis get a key derived from their name; users never type keys.
+            const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "wiki";
+            let candidate = base;
+            let index = 2;
+            while (catalogue[candidate] || prepared.some(item => item.targetKey === candidate)) {
+                candidate = `${base.slice(0, 24)}-${index++}`;
             }
-            targetKey = rawKey;
+            targetKey = candidate;
         }
 
         // Two wikis cannot share a name.
@@ -1172,7 +1190,6 @@ function applyNewWikis(guildId, raw, setDefault) {
             apiEndpoint,
             articlePath,
             prefix,
-            game: typeof wiki.game === "string" && wiki.game.trim() ? wiki.game.trim() : existing?.game || "Custom",
             ...(emoji ? { emoji } : {})
         };
 
@@ -1277,7 +1294,18 @@ async function handleAdminModal(interaction) {
     // Acknowledge immediately so Discord never shows "Bot didn't respond in time".
     await interaction.deferUpdate().catch(() => {});
 
-    const type = interaction.customId.slice(MODAL_PREFIX.length);
+    const rawId = interaction.customId.slice(MODAL_PREFIX.length);
+    const separator = rawId.lastIndexOf(":");
+    const type = separator === -1 ? rawId : rawId.slice(0, separator);
+    const nonce = separator === -1 ? null : rawId.slice(separator + 1);
+    const issued = nonce ? issuedModals.get(nonce) : null;
+
+    // Reject forms that were not opened here, or were opened in another server.
+    if (nonce && (!issued || issued.type !== type || issued.guildId !== String(interaction.guildId || ""))) {
+        return replyError(interaction, "This form is out of date or belongs to another server. Please reopen it from /setup.");
+    }
+    if (issued) issuedModals.delete(nonce);
+
     const guildId = interaction.guildId;
     const wasConfigured = isServerConfigured(guildId);
     const changed = [];
@@ -1631,7 +1659,6 @@ async function handleAdminModal(interaction) {
                             apiEndpoint: wiki.apiEndpoint,
                             articlePath: wiki.articlePath,
                             prefix: wiki.prefix,
-                            game: typeof wiki.game === "string" && wiki.game.trim() ? wiki.game.trim() : "Custom",
                             ...(typeof wiki.emoji === "string" && wiki.emoji.trim() ? { emoji: wiki.emoji.trim() } : {})
                         })) {
                             saveOk = false;

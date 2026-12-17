@@ -7,7 +7,6 @@ const BOT_NAME = "";
 const WIKIS = {
     "example-wiki": {
         name: "Example Wiki",
-        game: "Example",
         baseUrl: "https://example.com",
         apiEndpoint: "https://example.com/w/api.php",
         articlePath: "https://example.com/",

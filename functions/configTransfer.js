@@ -148,7 +148,6 @@ function sanitizeWiki(key, wiki) {
         apiEndpoint: wiki.apiEndpoint.trim(),
         articlePath: wiki.articlePath.trim().endsWith("/") ? wiki.articlePath.trim() : `${wiki.articlePath.trim()}/`,
         prefix: typeof wiki.prefix === "string" && wiki.prefix.trim() ? wiki.prefix.trim().slice(0, 31) : key,
-        game: typeof wiki.game === "string" ? wiki.game.slice(0, 50) : "Custom",
         ...(typeof wiki.emoji === "string" && /^\d{17,20}$/.test(wiki.emoji) ? { emoji: wiki.emoji } : {})
     };
 }

@@ -10,7 +10,6 @@ const WIKIS = {
     // Wikipedia (the default wiki when a server has not chosen one)
     "wikipedia-en": {
         name: "English Wikipedia",
-        game: "Wikipedia",
         baseUrl: "https://en.wikipedia.org",
         apiEndpoint: "https://en.wikipedia.org/w/api.php",
         articlePath: "https://en.wikipedia.org/wiki/",
