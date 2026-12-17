@@ -45,9 +45,9 @@ function stripEmojiMarkup(content) {
         const after = whole[offset + match.length];
         if (before === ":" && after === ":") return name;
         // Put back the colon(s) the emoji replaced.
+        if (before === ":" && after !== ":") return `${name}:`;
         if (before !== ":" && after === ":") return `:${name}`;
-        if (before !== ":" && after !== ":") return `:${name}:`;
-        return name;
+        return `:${name}:`;
     });
 }
 

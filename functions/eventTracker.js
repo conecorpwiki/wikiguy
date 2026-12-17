@@ -572,9 +572,11 @@ async function checkEventTracker(client, game, extraGames = []) {
             } catch (error) {
                 if (!warnedChannels.has(channelId)) {
                     warnedChannels.add(channelId);
-                    console.warn(`Event tracker: cannot access channel ${channelId} (${error.message}); skipping it.`);
+                    console.warn(`Event tracker: cannot access channel ${channelId} (${error.message}); continuing without announcements.`);
                 }
-                return;
+                // Calendar reconciliation and other destinations do not need
+                // this channel, so keep going.
+                channel = null;
             }
         }
 
@@ -655,7 +657,7 @@ async function checkEventTracker(client, game, extraGames = []) {
         saveState();
 
         // Announce to every destination channel, not just the first one.
-        const destinations = [channel];
+        const destinations = channel ? [channel] : [];
         for (const extra of extraGames) {
             let extraChannel = channelCache.get(extra.channelId);
             if (!extraChannel) {

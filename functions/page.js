@@ -243,7 +243,8 @@ function htmlToMarkdown(html, baseUrl, $existing = null) {
 async function findCanonicalTitle(input, wikiConfig) {
     if (!input) return null;
     const raw = String(input).trim();
-    const wikiKey = wikiConfig.prefix || wikiConfig.baseUrl;
+    // Scope caches to the actual source, not a guild-editable alias/prefix.
+    const wikiKey = wikiConfig.apiEndpoint || wikiConfig.baseUrl;
     const cacheKey = `${wikiKey}:${raw.toLowerCase()}`;
 
     const cachedCanonical = getCachedValue(CANONICAL_CACHE, cacheKey);
@@ -332,7 +333,8 @@ async function getFileUrl(fileTitle, wikiConfig) {
 async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
     if (!input) return null;
     const raw = String(input).trim();
-    const wikiKey = wikiConfig.prefix || wikiConfig.baseUrl;
+    // Scope caches to the actual source, not a guild-editable alias/prefix.
+    const wikiKey = wikiConfig.apiEndpoint || wikiConfig.baseUrl;
     const cacheKey = `${wikiKey}:${raw.toLowerCase()}`;
 
     // 1. Check Cache
@@ -386,16 +388,16 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
         // WikiSEO description / image take precedence over the normal extract.
         const pageProps = page.pageprops || {};
         const seoDescription = typeof pageProps.description === "string" ? pageProps.description.trim() : "";
-        const seoImageName = typeof pageProps.page_image_free === "string" ? pageProps.page_image_free.trim() : "";
+        // page_image_free first, then the generic page image.
+        const seoImageName = String(pageProps.page_image_free || pageProps.image || "").trim();
 
         const extract = seoDescription || (page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null);
 
         let fullImageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
         if (seoImageName) {
-            const seoImageUrl = await getFileUrl(
-                /^File:/i.test(seoImageName) ? seoImageName : `File:${seoImageName}`,
-                wikiConfig
-            );
+            const seoImageUrl = /^https?:\/\//i.test(seoImageName)
+                ? seoImageName
+                : await getFileUrl(/^File:/i.test(seoImageName) ? seoImageName : `File:${seoImageName}`, wikiConfig);
             if (seoImageUrl) fullImageUrl = seoImageUrl;
         }
         const convertedImageUrl = getGalleryImageUrl(fullImageUrl);
@@ -737,9 +739,13 @@ async function getSectionContent(pageTitle, sectionName, wikiConfig) {
         // content: cut at the first heading after the section's own heading.
         const root = $('.mw-parser-output').length ? $('.mw-parser-output') : $.root();
         const children = root.children().toArray();
+        // Newer MediaWiki wraps headings in <div class="mw-heading mw-headingN">.
+        const isHeading = element =>
+            /^h[1-6]$/i.test(element.tagName || "") ||
+            /(^|\s)mw-heading(\s|$)/.test(element.attribs?.class || "");
         let headings = 0;
         for (let i = 0; i < children.length; i++) {
-            if (!/^h[1-6]$/i.test(children[i].tagName || "")) continue;
+            if (!isHeading(children[i])) continue;
             headings++;
             if (headings === 2) {
                 for (const element of children.slice(i)) $(element).remove();
@@ -747,7 +753,10 @@ async function getSectionContent(pageTitle, sectionName, wikiConfig) {
             }
         }
         // The section name is already shown elsewhere (links/title).
-        $("h1, h2, h3, h4, h5, h6").first().remove();
+        const ownHeading = $("h1, h2, h3, h4, h5, h6").first();
+        const headingWrapper = ownHeading.closest(".mw-heading");
+        if (headingWrapper.length) headingWrapper.remove();
+        else ownHeading.remove();
 
         $('ul.gallery .gallerybox').each((i, el) => {
             const $el = $(el);

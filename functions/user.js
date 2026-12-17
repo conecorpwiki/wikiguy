@@ -86,7 +86,8 @@ async function getUserProfile(username, wikiConfig, { excludeImplicitGroups = tr
         const explicitGroups = Array.isArray(user.groups) ? user.groups : [];
         const implicitGroups = Array.isArray(user.implicitgroups) ? user.implicitgroups : [];
         const combinedGroups = excludeImplicitGroups
-            ? explicitGroups
+            // A group that is also implicit is still an implicit membership.
+            ? explicitGroups.filter(group => !implicitGroups.includes(group))
             : [...new Set([...explicitGroups, ...implicitGroups])];
         const visibleGroups = combinedGroups.filter(group =>
             !["*", "user"].includes(group) && !hiddenGroups.includes(group)

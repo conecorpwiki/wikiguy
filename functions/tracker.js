@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { COMMANDS, UPLOAD } = require("../config.js");
 const { PermissionFlagsBits } = require("discord.js");
-const { getServerFeature, getTrackerRoleId, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds } = require("./serverConfig.js");
+const { getServerFeature, getTrackerRoleId, getVisitPingRoleId, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
 const statePath = resolveStateFile("visitchecker.json", [path.join("tracker", "visitchecker.json")]);
@@ -248,6 +248,7 @@ async function checkTracker(client, game) {
         if (!getServerFeature(channel.guildId, 'visitTracker')) return;
         const settings = getTrackerConfig(channel.guildId);
         const pingRoleId = getTrackerRoleId(channel.guildId);
+        const visitPingRoleId = getVisitPingRoleId(channel.guildId);
 
         // Posting needs Send Messages; report it once instead of failing every poll.
         const permissions = channel.permissionsFor?.(client.user);
@@ -337,7 +338,7 @@ async function checkTracker(client, game) {
                 hasChanges = true;
                 if (announceVisits) {
                     // No role configured means no pings at all.
-                    const roleId = visitPing && pingRoleId ? pingRoleId : null;
+                    const roleId = visitPing && visitPingRoleId ? visitPingRoleId : null;
                     await channel.send(`${roleId ? `<@&${roleId}> ` : ""}**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);
                 }
             }

@@ -865,6 +865,12 @@ async function handleUploadButton(interaction) {
             }).catch(() => {});
         }
 
+        // Freeze the approved configuration for the upload worker.
+        pending.approvedWikis = Object.fromEntries(
+            pending.targetWikiKeys
+                .map(key => [key, catalogue[key]])
+                .filter(([, wiki]) => wiki)
+        );
         pending.processing = true;
         clearPending(pendingId);
 
@@ -1515,6 +1521,14 @@ async function loginToWiki(wikiKey, wikiConfig) {
     if (!credentials.username || !credentials.password) {
         throw new UploadError(`Upload credentials are missing for ${wikiConfig.name}.`);
     }
+    // Credentials and cookies must never travel over plain HTTP.
+    try {
+        if (new URL(wikiConfig.apiEndpoint).protocol !== "https:") {
+            throw new UploadError(`Logging in to ${wikiConfig.name} is only allowed over HTTPS.`);
+        }
+    } catch {
+        throw new UploadError(`The API endpoint of ${wikiConfig.name} is not a valid HTTPS URL.`);
+    }
     const jar = new CookieJar();
     const tokenData = await apiGet(wikiConfig.apiEndpoint, { action: "query", meta: "tokens", type: "login" }, jar);
     const loginToken = tokenData.query?.tokens?.logintoken;
@@ -1583,7 +1597,9 @@ async function fetchTitleBlacklist(wikiKey) {
     if (!wikiConfig) return { blacklist: [], whitelist: [] };
 
     const now = Date.now();
-    const cached = titleBlacklistCache.get(wikiKey);
+    // Cached per endpoint, so a replaced wiki cannot reuse the old rules.
+    const cacheKey = wikiConfig.apiEndpoint;
+    const cached = titleBlacklistCache.get(cacheKey);
     if (cached && now - cached.fetchedAt < TITLEBLACKLIST_TTL_MS) return cached;
 
     let data;
@@ -1604,7 +1620,7 @@ async function fetchTitleBlacklist(wikiKey) {
         whitelist: parseTitleBlacklistLines(general.titleblacklistwhitelist),
         fetchedAt: now
     };
-    titleBlacklistCache.set(wikiKey, entry);
+    titleBlacklistCache.set(cacheKey, entry);
     return entry;
 }
 
@@ -1767,7 +1783,8 @@ async function processAndUpload(pending) {
     }
     const results = [];
     for (const wikiKey of pending.targetWikiKeys) {
-        const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
+        // Use the wiki config approved with the preview, not the current one.
+        const wikiConfig = pending.approvedWikis?.[wikiKey] || getServerWiki(UPLOAD?.guildId, wikiKey);
         if (!wikiConfig) continue;
         for (const item of prepared) {
             if (item.error) {

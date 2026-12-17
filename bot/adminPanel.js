@@ -61,6 +61,7 @@ const {
 const { exportConfig, importConfig } = require("../functions/configTransfer.js");
 const { syncGuildCommands, COMMAND_DESCRIPTIONS } = require("./commands.js");
 const { getVersion } = require("./version.js");
+const { getBotUserAgent } = require("./name.js");
 const { getWikiUserGroups } = require("../functions/user.js");
 
 const EDIT_PREFIX = "admin:edit:";
@@ -92,8 +93,6 @@ const ADD_WIKI_TEMPLATE = {
     "example-wiki": {
         name: "Example Wiki",
         baseUrl: "https://example.com",
-        apiEndpoint: "https://example.com/w/api.php",
-        articlePath: "https://example.com/",
         prefix: "example"
     }
 };
@@ -107,7 +106,14 @@ function formatLooseJson(value) {
         .replace(/(:\s*)https?:\/\//g, "$1");
 }
 
-const ADD_WIKI_PREFILL = formatLooseJson(ADD_WIKI_TEMPLATE);
+// The field shows the entries without the outer braces; the parser adds them.
+function stripOuterBraces(text) {
+    const trimmed = String(text).trim();
+    if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return trimmed;
+    return trimmed.slice(1, -1).replace(/^\s*\n/, "").replace(/\n\s*$/, "").trim();
+}
+
+const ADD_WIKI_PREFILL = stripOuterBraces(formatLooseJson(ADD_WIKI_TEMPLATE));
 
 const isHttpUrl = value => typeof value === "string" && /^https?:\/\/\S+$/i.test(value);
 
@@ -127,7 +133,7 @@ const EXPORT_SECTIONS = {
     commands: { label: "Commands", description: "Per-command toggles", keys: ["commands"] },
     features: { label: "Features", description: "Background feature toggles", keys: ["features"] },
     speedrun: { label: "Speedrun", description: "Games and button emoji", keys: ["speedrunGames", "speedrunEmoji"] },
-    profile: { label: "Profile", description: "Nickname, bio, avatar and banner", keys: ["name", "bio", "pfp", "banner"] },
+    profile: { label: "Profile & permissions", description: "Nickname, bio, images, user lookup and interwiki access", keys: ["name", "bio", "pfp", "banner", "excludeImplicitGroups", "hiddenGroups", "interwikiRoles", "interwikiUsers"] },
     upload: { label: "Upload", description: "Upload limits and expiry", keys: ["upload"] },
     tracker: { label: "Tracker", description: "Tracker settings and event tracker", keys: ["tracker", "eventTracker", "trackerRoleId"] },
     watchers: { label: "Watchers", description: "Deletion and talk page channels", keys: ["deletionChannelId", "talkChannelId", "deletionCheckIntervalMs", "talkCheckIntervalMs", "talkWikis", "deletionWiki"] },
@@ -547,6 +553,14 @@ function normalizeLooseJson(text) {
     let out = "";
     let inString = false;
     let escaped = false;
+    let lastSignificant = "";
+
+    const append = ch => {
+        out += ch;
+        if (!/\s/.test(ch)) lastSignificant = ch;
+    };
+    // A value end directly followed by a new key means the comma is missing.
+    const needsComma = () => /[}\]"\dA-Za-z]/.test(lastSignificant);
 
     for (let i = 0; i < text.length; i++) {
         const ch = text[i];
@@ -555,13 +569,23 @@ function normalizeLooseJson(text) {
             out += ch;
             if (escaped) escaped = false;
             else if (ch === "\\") escaped = true;
-            else if (ch === '"') inString = false;
+            else if (ch === '"') {
+                inString = false;
+                lastSignificant = '"';
+            }
             continue;
         }
 
         if (ch === '"') {
+            if (needsComma()) append(",");
             inString = true;
-            out += ch;
+            append(ch);
+            continue;
+        }
+
+        if (ch === "{" || ch === "[") {
+            if (needsComma()) append(",");
+            append(ch);
             continue;
         }
 
@@ -569,26 +593,24 @@ function normalizeLooseJson(text) {
             let j = i + 1;
             while (j < text.length && /\s/.test(text[j])) j++;
             if (text[j] === "}" || text[j] === "]") continue; // trailing comma
-            out += ch;
+            append(ch);
             continue;
         }
 
         if (/[A-Za-z_$]/.test(ch)) {
-            const last = out.replace(/\s+$/, "").slice(-1);
-            if (last === "{" || last === ",") {
-                let j = i;
-                while (j < text.length && /[A-Za-z0-9_$-]/.test(text[j])) j++;
-                let k = j;
-                while (k < text.length && /\s/.test(text[k])) k++;
-                if (text[k] === ":") {
-                    out += `"${text.slice(i, j)}"`;
-                    i = j - 1;
-                    continue;
-                }
+            let j = i;
+            while (j < text.length && /[A-Za-z0-9_$-]/.test(text[j])) j++;
+            let k = j;
+            while (k < text.length && /\s/.test(text[k])) k++;
+            if (text[k] === ":") {
+                if (lastSignificant !== "" && !["{", "[", ",", ":"].includes(lastSignificant)) append(",");
+                append(`"${text.slice(i, j)}"`);
+                i = j - 1;
+                continue;
             }
         }
 
-        out += ch;
+        append(ch);
     }
 
     return out;
@@ -664,11 +686,39 @@ function restoreUrlSchemes(value) {
     return out;
 }
 
+// Splits braces, brackets and commas onto their own lines (outside strings) so
+// the line-based tolerant passes also work for one-line input.
+function expandForEditing(text) {
+    let out = "";
+    let inString = false;
+    let escaped = false;
+    for (const ch of String(text)) {
+        if (inString) {
+            out += ch;
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+        }
+        if (ch === '"') {
+            inString = true;
+            out += ch;
+        } else if (ch === "{" || ch === "[" || ch === ",") {
+            out += `${ch}\n`;
+        } else if (ch === "}" || ch === "]") {
+            out += `\n${ch}`;
+        } else {
+            out += ch;
+        }
+    }
+    return out;
+}
+
 function parseJsonFragment(raw) {
     const text = String(raw || "").trim();
 
     const prepare = source => {
-        const normalized = normalizeLooseJson(quoteBareValues(source)).replace(/,\s*$/, "");
+        const normalized = normalizeLooseJson(quoteBareValues(expandForEditing(source))).replace(/,\s*$/, "");
         const closed = closeOpenBraces(normalized);
         const wrapped = closed.startsWith("{") ? closed : `{${closed}}`;
         // Normalize again after wrapping so a trailing comma before the closing
@@ -738,6 +788,8 @@ const USER_GROUP_OPTIONS = [
 const MAX_CHECKBOX_OPTIONS = 10;
 // guildId -> group names fetched from that server's wiki.
 const userGroupOptions = new Map();
+// modal nonce -> group values shown when it was opened.
+const userGroupSnapshots = new Map();
 
 async function loadUserGroups(guildId) {
     const wiki = getServerWiki(guildId, getDefaultWikiKey(guildId));
@@ -1047,6 +1099,7 @@ function buildModal(type, guild) {
     } else if (type === "tracker") {
         const tracker = getTrackerConfig(guild.id);
         const selectedChannels = Object.keys(tracker.distribution || {});
+        const visitPingRoleId = getServerConfig(guild.id).visitPingRoleId || "";
         modal.setTitle("Visit tracker").addLabelComponents(
             new LabelBuilder().setLabel("Channels").setChannelSelectMenuComponent(
                 new ChannelSelectMenuBuilder()
@@ -1055,6 +1108,14 @@ function buildModal(type, guild) {
                     .setMaxValues(5)
                     .setRequired(false)
                     .setDefaultChannels(...selectedChannels.slice(0, 5))
+            ),
+            new LabelBuilder().setLabel("Ping role").setDescription("For visit milestones (falls back to the update role)").setRoleSelectMenuComponent(
+                new RoleSelectMenuBuilder()
+                    .setCustomId("role")
+                    .setMinValues(0)
+                    .setMaxValues(1)
+                    .setRequired(false)
+                    .setDefaultRoles(...(visitPingRoleId ? [visitPingRoleId] : []))
             ),
             new LabelBuilder().setLabel("Visit milestone interval").setTextInputComponent(
                 textInput({ id: "frequency", value: String(tracker.frequency || "") })
@@ -1215,6 +1276,12 @@ function buildModal(type, guild) {
                     )
             );
         });
+        // Remember exactly what was shown for this modal instance.
+        const nonce = String(modal.data?.custom_id || "").split(":").pop();
+        if (nonce) {
+            if (userGroupSnapshots.size > 200) userGroupSnapshots.delete(userGroupSnapshots.keys().next().value);
+            userGroupSnapshots.set(nonce, chunks.flat().map(group => group.value));
+        }
         modal.setTitle("User lookup").addLabelComponents(labels);
     } else if (type === "permissions") {
         const roles = getInterwikiRoles(guild.id);
@@ -1372,16 +1439,54 @@ function formatWikiCatalogue(guildId) {
 
         out[label] = {
             baseUrl: wiki.baseUrl,
-            apiEndpoint: wiki.apiEndpoint,
-            articlePath: wiki.articlePath,
             prefix: wiki.prefix || key,
             ...(wiki.emoji ? { emoji: wiki.emoji } : {})
         };
     }
-    return formatLooseJson(out);
+    return stripOuterBraces(formatLooseJson(out));
 }
 
-function applyNewWikis(guildId, raw, setDefault) {
+// Resolves the API endpoint and article path from a wiki's base URL using
+// siteinfo (api.php always sits next to index.php).
+async function discoverWikiEndpoints(baseUrl) {
+    const root = String(baseUrl || "").trim().replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(root)) return null;
+
+    for (const apiPath of ["/api.php", "/w/api.php"]) {
+        try {
+            const res = await fetch(`${root}${apiPath}?action=query&meta=siteinfo&siprop=general&format=json&formatversion=2`, {
+                headers: { "User-Agent": getBotUserAgent() },
+                signal: AbortSignal.timeout(5000)
+            });
+            if (!res.ok) continue;
+            const general = (await res.json()).query?.general;
+            if (!general) continue;
+
+            const server = String(general.server || root).replace(/\/+$/, "");
+            // api.php is index.php's sibling in $wgScriptPath.
+            const script = String(general.script || "");
+            const apiScript = script.endsWith("/")
+                ? `${script}api.php`
+                : script.replace(/index\.php$/i, "api.php");
+            if (!/api\.php$/i.test(apiScript)) continue;
+
+            let articlePath = String(general.articlepath || "/").replace(/\$1$/, "");
+            if (!articlePath.startsWith("/")) articlePath = `/${articlePath}`;
+            if (!articlePath.endsWith("/")) articlePath += "/";
+
+            return {
+                baseUrl: server,
+                apiEndpoint: `${server}${apiScript}`,
+                articlePath: `${server}${articlePath}`
+            };
+        } catch {
+            // Try the next API path.
+        }
+    }
+    return null;
+}
+
+async function applyNewWikis(guildId, raw, setDefault) {
     // The editor is prefilled with the whole catalogue and capped by Discord's
     // field length; an unchanged (possibly truncated) value must not be parsed.
     if (raw.trim() === formatWikiCatalogue(guildId).slice(0, 4000).trim()) return {};
@@ -1461,17 +1566,21 @@ function applyNewWikis(guildId, raw, setDefault) {
         preparedNames.add(name.toLowerCase());
 
         const baseUrl = String(wiki.baseUrl || "").trim().replace(/\/+$/, "");
-        const apiEndpoint = String(wiki.apiEndpoint || "").trim();
-        let articlePath = String(wiki.articlePath || "").trim();
-        if (articlePath && !articlePath.endsWith("/")) articlePath += "/";
-        if (![baseUrl, apiEndpoint, articlePath].every(isHttpUrl)) {
-            return { error: `\`${name}\`: baseUrl, apiEndpoint and articlePath must be http(s) URLs.` };
+        if (!isHttpUrl(baseUrl)) {
+            return { error: `\`${name}\`: baseUrl must be an http(s) URL.` };
         }
 
         const existing = catalogue[targetKey];
-        const prefix = typeof wiki.prefix === "string" && wiki.prefix.trim()
-            ? wiki.prefix.trim()
-            : existing?.prefix || name.toLowerCase().replace(/\s+/g, "");
+        let prefix;
+        if (typeof wiki.prefix === "string" && wiki.prefix.trim()) {
+            prefix = wiki.prefix.trim();
+        } else if (existing?.prefix) {
+            prefix = existing.prefix;
+        } else {
+            // Must match the inline parser's [A-Za-z][A-Za-z0-9_-]* rule.
+            prefix = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "");
+            if (!/^[a-z]/.test(prefix)) prefix = `w${prefix || targetKey}`;
+        }
         const owner = usedPrefixes.get(prefix.toLowerCase());
         if (owner && owner !== targetKey) {
             return { error: `The prefix \`${prefix}\` is already used by another wiki in this server.` };
@@ -1483,27 +1592,47 @@ function applyNewWikis(guildId, raw, setDefault) {
         // Emoji IDs are numeric, so the loose prefill may hand them over as numbers.
         const emojiInput = wiki.emoji !== undefined && wiki.emoji !== null ? String(wiki.emoji).trim() : "";
         const emoji = emojiInput || existing?.emoji || "";
-        const data = {
-            name,
-            baseUrl,
-            apiEndpoint,
-            articlePath,
-            prefix,
-            ...(emoji ? { emoji } : {})
-        };
 
         // Untouched entries (the field is prefilled with the whole catalogue)
-        // are not rewritten as overrides.
-        const unchanged = existing &&
-            existing.name === data.name &&
-            existing.baseUrl === data.baseUrl &&
-            existing.apiEndpoint === data.apiEndpoint &&
-            existing.articlePath === data.articlePath &&
-            String(existing.prefix || "") === data.prefix &&
-            String(existing.emoji || "") === String(data.emoji || "");
-        if (unchanged) continue;
+        // are not rewritten as overrides and need no API lookup.
+        if (existing &&
+            existing.name === name &&
+            existing.baseUrl === baseUrl &&
+            String(existing.prefix || "") === prefix &&
+            String(existing.emoji || "") === emoji) {
+            continue;
+        }
 
-        prepared.push({ targetKey, data });
+        // apiEndpoint and articlePath are optional: resolve them from baseUrl.
+        let apiEndpoint = String(wiki.apiEndpoint || "").trim();
+        let articlePath = String(wiki.articlePath || "").trim();
+        if (!apiEndpoint || !articlePath) {
+            const discovered = await discoverWikiEndpoints(baseUrl);
+            if (!discovered) {
+                return { error: `Could not find the MediaWiki API for ${baseUrl}. Add apiEndpoint and articlePath manually.` };
+            }
+            apiEndpoint = apiEndpoint || discovered.apiEndpoint;
+            articlePath = articlePath || discovered.articlePath;
+        }
+        if (!isHttpUrl(apiEndpoint)) {
+            return { error: `\`${name}\`: apiEndpoint must be an http(s) URL.` };
+        }
+        if (!articlePath.endsWith("/")) articlePath += "/";
+        if (!isHttpUrl(articlePath)) {
+            return { error: `\`${name}\`: articlePath must be an http(s) URL.` };
+        }
+
+        prepared.push({
+            targetKey,
+            data: {
+                name,
+                baseUrl,
+                apiEndpoint,
+                articlePath,
+                prefix,
+                ...(emoji ? { emoji } : {})
+            }
+        });
     }
 
     if (prepared.length === 0) return {};
@@ -1736,6 +1865,8 @@ async function handleAdminModal(interaction) {
     } else if (type === "tracker") {
         const frequency = Number(interaction.fields.getTextInputValue("frequency"));
         const selectedChannels = interaction.fields.getSelectedChannels("channels", false);
+        const selectedRoles = interaction.fields.getSelectedRoles("role", false);
+        const roleId = selectedRoles?.first?.()?.id || null;
         const selectedIds = [...(selectedChannels?.keys?.() || [])];
         const parsed = parseTrackerEntries(interaction.fields.getTextInputValue("universes").trim());
 
@@ -1744,8 +1875,19 @@ async function handleAdminModal(interaction) {
         } else if (!(frequency > 0)) {
             errorMessage = "The visit milestone interval must be positive.";
         } else {
+            const savedVisitRole = getServerConfig(guildId).visitPingRoleId || null;
+            if (roleId && roleId !== savedVisitRole) {
+                // Pinging a non-mentionable role needs Mention Everyone.
+                const role = interaction.guild?.roles?.cache?.get?.(roleId);
+                if (!role?.mentionable) {
+                    const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.MentionEveryone]);
+                    if (missing.length > 0) return denyAction(interaction, missing);
+                }
+            }
+
             const distribution = applyTrackerAspect(guildId, selectedIds, parsed.entries, "visit");
             saveOk = setServerOverrides(guildId, {
+                visitPingRoleId: roleId,
                 tracker: { frequency, distribution }
             });
         }
@@ -1762,17 +1904,20 @@ async function handleAdminModal(interaction) {
         } else if (!(pingAfterHours >= 0)) {
             errorMessage = "Ping-after may not be negative.";
         } else {
-            if (roleId) {
-                // Pinging a role needs Mention Everyone.
-                const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.MentionEveryone]);
-                if (missing.length > 0) return denyAction(interaction, missing);
+            const currentRole = getServerConfig(guildId).trackerRoleId || null;
+            if (roleId && roleId !== currentRole) {
+                // Pinging a non-mentionable role needs Mention Everyone.
+                const role = interaction.guild?.roles?.cache?.get?.(roleId);
+                if (!role?.mentionable) {
+                    const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.MentionEveryone]);
+                    if (missing.length > 0) return denyAction(interaction, missing);
+                }
             }
 
             const distribution = applyTrackerAspect(guildId, selectedIds, parsed.entries, "update");
             const patch = {
                 tracker: { updatePingAfterMs: pingAfterHours * 3600000, distribution }
             };
-            const currentRole = getServerConfig(guildId).trackerRoleId || null;
             if (roleId !== currentRole) patch.trackerRoleId = roleId;
             saveOk = setServerOverrides(guildId, patch);
         }
@@ -1882,18 +2027,16 @@ async function handleAdminModal(interaction) {
             saveOk = setServerOverrides(guildId, { cosmeticWiki: key });
         }
     } else if (type === "userlookup") {
-        const options = getUserGroupOptions(guildId);
-        const chunks = [];
-        for (let index = 0; index < options.length && chunks.length < 4; index += MAX_CHECKBOX_OPTIONS) {
-            chunks.push(options.slice(index, index + MAX_CHECKBOX_OPTIONS));
-        }
+        // Validate the selections against the options this modal actually showed.
+        const shown = userGroupSnapshots.get(nonce)
+            || getUserGroupOptions(guildId).map(group => group.value);
+        userGroupSnapshots.delete(nonce);
 
         const selected = [];
-        chunks.forEach((chunk, index) => {
-            selected.push(...interaction.fields.getCheckboxGroup(`groups${index}`));
-        });
+        for (let index = 0; index < shown.length; index += MAX_CHECKBOX_OPTIONS) {
+            selected.push(...interaction.fields.getCheckboxGroup(`groups${index / MAX_CHECKBOX_OPTIONS}`));
+        }
 
-        const shown = chunks.flat().map(group => group.value);
         const existingHidden = getUserLookupConfig(guildId).hiddenGroups;
         saveOk = setServerOverrides(guildId, {
             excludeImplicitGroups: interaction.fields.getCheckbox("excludeImplicit"),
@@ -2037,7 +2180,7 @@ async function handleAdminModal(interaction) {
         // Add and remove first, so the map/default can target the final list.
         const addValue = interaction.fields.getTextInputValue("wikiJson").trim();
         if (addValue && addValue !== ADD_WIKI_PREFILL) {
-            const result = applyNewWikis(guildId, addValue, false);
+            const result = await applyNewWikis(guildId, addValue, false);
             if (result.error) errors.push(result.error);
             if (result.note) notes.push(result.note);
             if (result.changed) registrationChanged = true;
@@ -2206,8 +2349,9 @@ async function handleAdminInteraction(interaction) {
             return true;
         }
         const type = interaction.customId.slice(EDIT_PREFIX.length);
-        // The group list comes from the wiki, so fetch it before opening.
-        if (type === "userlookup") await loadUserGroups(interaction.guildId);
+        // Refresh the group list in the background; the modal opens with the
+        // cached or fallback options so it never misses the response deadline.
+        if (type === "userlookup") loadUserGroups(interaction.guildId).catch(() => {});
         const modal = buildModal(type, interaction.guild);
         if (modal) await interaction.showModal(modal).catch(err => console.warn("Failed to show admin modal:", err.message));
         return true;

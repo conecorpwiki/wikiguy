@@ -327,10 +327,12 @@ async function resolveDiscordUserId(source, discordUsername) {
     const name = String(discordUsername || "").trim().toLowerCase();
     if (!name) return null;
 
-    const cached = source.client?.users?.cache?.find(user =>
-        String(user.username || "").toLowerCase() === name ||
-        String(user.globalName || "").toLowerCase() === name
-    );
+    // Exact username or display name (global name), case-insensitive.
+    const matchesName = user =>
+        String(user?.username || "").toLowerCase() === name ||
+        String(user?.globalName || "").toLowerCase() === name;
+
+    const cached = source.client?.users?.cache?.find(matchesName);
     if (cached) {
         // console.log(`Discord user resolved from cache: ${cached.username} (${cached.id})`);
         return cached.id;
@@ -340,9 +342,7 @@ async function resolveDiscordUserId(source, discordUsername) {
     if (guild?.members && typeof guild.members.search === "function") {
         try {
             const members = await guild.members.search({ query: discordUsername, limit: 10 });
-            // const summary = members?.map?.(member => `${member.user?.username || "?"} (${member.id})`).join(", ");
-            // console.log(`Member search for "${discordUsername}": ${members?.size ?? 0} result(s)${summary ? ` - ${summary}` : ""}`);
-            const member = members?.first?.();
+            const member = members?.find?.(item => matchesName(item.user));
             if (member) return member.id;
         } catch (error) {
             // Missing intent or permissions: fall back to the wiki link.

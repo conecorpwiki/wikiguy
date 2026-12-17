@@ -398,6 +398,13 @@ function getServerFeature(guildId, featureName) {
 
 function isSpeedrunGameEnabled(guildId, subcommand) {
     const config = getServerConfig(guildId);
+
+    if (!guildId) {
+        // DMs cannot be configured: keep the default games available.
+        const games = Array.isArray(config.speedrunGames) ? config.speedrunGames : ["sb64", "sr", "abj"];
+        return games.includes(subcommand);
+    }
+
     // Nothing is on until a server checks games in the Speedrun modal.
     return Array.isArray(config.speedrunGames) && config.speedrunGames.includes(subcommand);
 }
@@ -704,6 +711,12 @@ function getTrackerRoleId(guildId) {
     return config.trackerRoleId || TRACKER?.roleId || null;
 }
 
+function getVisitPingRoleId(guildId) {
+    const config = getServerConfig(guildId);
+    // Falls back to the update tracker role.
+    return config.visitPingRoleId || config.trackerRoleId || TRACKER?.roleId || null;
+}
+
 // Custom emoji shown on /speedrun buttons (falls back to config.js).
 function getSpeedrunEmoji(guildId) {
     const config = getServerConfig(guildId);
@@ -810,11 +823,13 @@ function migrateSavedConfig(config) {
             ...(editMe?.[id]?.customWikis || {}),
             ...custom
         };
-        for (const key of [
-            ...(editMe?.default?.removedWikis || []),
-            ...(editMe?.[id]?.removedWikis || []),
-            ...(Array.isArray(entry.removedWikis) ? entry.removedWikis : [])
-        ]) {
+        // Arrays replace instead of merging (same rule as getServerConfig).
+        const removedList = Array.isArray(entry.removedWikis)
+            ? entry.removedWikis
+            : Array.isArray(editMe?.[id]?.removedWikis)
+                ? editMe[id].removedWikis
+                : (editMe?.default?.removedWikis || []);
+        for (const key of removedList) {
             delete catalogue[key];
         }
 
@@ -926,6 +941,7 @@ module.exports = {
     getDefaultWikiKey,
     getServerProfile,
     getTrackerRoleId,
+    getVisitPingRoleId,
     getSpeedrunEmoji,
     getContribsEmoji,
     isAdminUser,

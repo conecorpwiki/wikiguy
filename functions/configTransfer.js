@@ -47,12 +47,17 @@ function checksum(body) {
     return crypto.createHash("sha256").update(body).digest("hex").slice(0, 8);
 }
 
+// Empty arrays that are a real choice (e.g. no games selected) must survive.
+const MEANINGFUL_EMPTY_ARRAYS = new Set([
+    "speedrunGames", "speedrunPresets", "hiddenGroups", "interwikiRoles", "interwikiUsers", "talkWikis"
+]);
+
 function compactConfig(config) {
     const out = {};
     for (const [key, short] of Object.entries(SHORT_KEYS)) {
         const value = config?.[key];
         if (value === undefined || value === null || value === "") continue;
-        if (Array.isArray(value) && value.length === 0) continue;
+        if (Array.isArray(value) && value.length === 0 && !MEANINGFUL_EMPTY_ARRAYS.has(key)) continue;
         if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
         out[short] = value;
     }
@@ -233,9 +238,14 @@ function sanitizeConfig(raw) {
         out.interwikiPermissions = [...new Set(raw.interwikiPermissions.filter(id => ID_PATTERN.test(String(id))))].slice(0, 25);
     }
     for (const key of ["interwikiRoles", "interwikiUsers"]) {
-        if (Array.isArray(raw[key])) {
-            out[key] = [...new Set(raw[key].filter(id => ID_PATTERN.test(String(id))))].slice(0, 25);
-        }
+        const value = raw[key];
+        if (value === undefined) continue;
+        if (!Array.isArray(value)) throw new Error(`${key} must be a list of Discord IDs.`);
+        const ids = [...new Set(value.map(String))];
+        const invalid = ids.find(id => !ID_PATTERN.test(id));
+        if (invalid !== undefined) throw new Error(`${key} contains an invalid ID: \`${invalid.slice(0, 40)}\`.`);
+        // An explicitly empty list is a valid policy.
+        out[key] = ids.slice(0, 25);
     }
 
     const sanitizeDistribution = value => {
