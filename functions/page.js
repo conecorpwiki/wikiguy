@@ -305,6 +305,30 @@ async function findCanonicalTitle(input, wikiConfig) {
     return null;
 }
 
+// Direct URL for a File: page (used for the WikiSEO page image).
+async function getFileUrl(fileTitle, wikiConfig) {
+    try {
+        const params = new URLSearchParams({
+            action: "query",
+            format: "json",
+            titles: fileTitle,
+            prop: "imageinfo",
+            iiprop: "url"
+        });
+        const res = await fetch(`${wikiConfig.apiEndpoint}?${params}`, {
+            headers: { "User-Agent": getBotUserAgent() }
+        });
+        if (!res.ok) return null;
+        const page = Object.values((await res.json()).query?.pages || {})[0];
+        let url = page?.imageinfo?.[0]?.url || null;
+        if (url && url.startsWith("//")) url = `https:${url}`;
+        return url;
+    } catch (error) {
+        console.warn("getFileUrl failed:", error.message);
+        return null;
+    }
+}
+
 async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
     if (!input) return null;
     const raw = String(input).trim();
@@ -329,7 +353,7 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
             action: "query",
             format: "json",
             titles: raw,
-            prop: "extracts|pageimages",
+            prop: "extracts|pageimages|pageprops",
             exintro: "1",
             pithumbsize: "512",
             redirects: "1",
@@ -358,8 +382,22 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
         // 4. Extract data
         const canonical = page.title;
         if (isBadTitle(canonical)) return null;
-        const extract = page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null;
-        const fullImageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
+
+        // WikiSEO description / image take precedence over the normal extract.
+        const pageProps = page.pageprops || {};
+        const seoDescription = typeof pageProps.description === "string" ? pageProps.description.trim() : "";
+        const seoImageName = typeof pageProps.page_image_free === "string" ? pageProps.page_image_free.trim() : "";
+
+        const extract = seoDescription || (page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null);
+
+        let fullImageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
+        if (seoImageName) {
+            const seoImageUrl = await getFileUrl(
+                /^File:/i.test(seoImageName) ? seoImageName : `File:${seoImageName}`,
+                wikiConfig
+            );
+            if (seoImageUrl) fullImageUrl = seoImageUrl;
+        }
         const convertedImageUrl = getGalleryImageUrl(fullImageUrl);
         const couldConvert = convertedImageUrl !== fullImageUrl;
         // SVGs can't be shown in a Discord embed: keep the wiki's PNG thumbnail

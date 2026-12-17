@@ -260,31 +260,31 @@ function buildPanel(guild, note = null) {
     // modal. Entries only appear when the feature/command is enabled here.
     const configOptions = [];
     if (getServerCommandEnabled(guild.id, "speedrun")) {
-        configOptions.push({ label: "Speedrun", value: "speedrun", description: "speedrun.com leaderboard integration", emoji: "⏱️" });
+        configOptions.push({ label: "Speedrun", value: "speedrun", description: "Configure speedrun.com leaderboard settings", emoji: "⏱️" });
     }
     if (getServerCommandEnabled(guild.id, "cosmetic")) {
-        configOptions.push({ label: "Cosmetic", value: "cosmetic", description: "Outfit lookups for the untitled tag game wiki", emoji: "👕" });
+        configOptions.push({ label: "Cosmetic", value: "cosmetic", description: "Configure outfit lookups; for the untitled tag game wiki", emoji: "👕" });
     }
     if (getServerFeature(guild.id, "visitTracker")) {
-        configOptions.push({ label: "Visit tracker", value: "tracker", description: "Roblox visit milestones and update tracker", emoji: "🎮" });
+        configOptions.push({ label: "Visit tracker", value: "tracker", description: "Configure visit milestones & update tracker", emoji: "🎮" });
     }
     if (getServerFeature(guild.id, "eventTracker")) {
-        configOptions.push({ label: "Event tracker", value: "eventtracker", description: "Roblox experience events tracker", emoji: "📅" });
+        configOptions.push({ label: "Event tracker", value: "eventtracker", description: "Configure game events tracker", emoji: "📅" });
     }
     configOptions.push(
-        { label: "Contribs", value: "contribs", description: "Score emoji", emoji: "📊" },
-        { label: "Permissions", value: "permissions", description: "Permissions for specific actions", emoji: "🔐" }
+        { label: "Contribs", value: "contribs", description: "Configure the contribution score leaderboard", emoji: "📊" },
+        { label: "Permissions", value: "permissions", description: "Configure permissions for specific actions", emoji: "🔐" }
     );
     if (getServerCommandEnabled(guild.id, "upload")) {
-        configOptions.push({ label: "Upload", value: "upload", description: "Upload a file to wiki for the DOORS Wiki", emoji: "📎" });
+        configOptions.push({ label: "Upload", value: "upload", description: "Configure file uploads for the DOORS Wiki", emoji: "📎" });
     }
     if (getServerFeature(guild.id, "talkWatch")) {
-        configOptions.push({ label: "Talk watcher", value: "talkwatcher", description: "Main namespace talk page watcher for the DOORS Wiki", emoji: "💬" });
+        configOptions.push({ label: "Talk watcher", value: "talkwatcher", description: "Configure main namespace talk page watcher for the DOORS Wiki", emoji: "💬" });
     }
     if (getServerFeature(guild.id, "deletionWatch")) {
-        configOptions.push({ label: "Deletion watcher", value: "deletionwatcher", description: "Candidates for deletion watcher for the DOORS Wiki", emoji: "🗑️" });
+        configOptions.push({ label: "Deletion watcher", value: "deletionwatcher", description: "Configure candidates for deletion watcher for the DOORS Wiki", emoji: "🗑️" });
     }
-    configOptions.push({ label: "User lookup", value: "userlookup", description: "Groups shown in user profiles", emoji: "🔎" });
+    configOptions.push({ label: "User lookup", value: "userlookup", description: "Configure user profile settings", emoji: "🔎" });
 
     if (configOptions.length > 0) {
         container.addActionRowComponents(
