@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { COMMANDS, UPLOAD } = require("../config.js");
+const { PermissionFlagsBits } = require("discord.js");
 const { getServerFeature, getTrackerRoleId, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
@@ -68,8 +69,8 @@ function normalizeGame(channelId, entry) {
         universeId: String(universeId || ""),
         updatePing: isObject ? (entry.updatePing ?? entry.ping) !== false : true,
         visitPing: isObject ? (entry.visitPing ?? entry.ping) === true : false,
-        announceUpdates: isObject ? entry.update !== false : true,
-        announceVisits: isObject ? entry.visit !== false : true,
+        announceUpdates: isObject ? (entry.updateSet ?? entry.update) !== false : true,
+        announceVisits: isObject ? (entry.visitSet ?? entry.visit) !== false : true,
         frequency: isObject && Number(entry.frequency) > 0 ? Number(entry.frequency) : null
     };
 }
@@ -131,7 +132,7 @@ function getUpdateBatchWindowMs(settings = getTrackerConfig()) {
 
 function getUpdatePingAfterMs(settings = getTrackerConfig()) {
     const value = Number(settings.updatePingAfterMs);
-    return Number.isFinite(value) && value >= 0 ? value : 24 * 60 * 60 * 1000;
+    return Number.isFinite(value) && value >= 0 ? value : 2 * 60 * 60 * 1000;
 }
 
 async function flushUpdateBatch(channel, record, now, canPing = true, settings = getTrackerConfig(channel.guildId)) {
@@ -247,6 +248,16 @@ async function checkTracker(client, game) {
         if (!getServerFeature(channel.guildId, 'visitTracker')) return;
         const settings = getTrackerConfig(channel.guildId);
         const pingRoleId = getTrackerRoleId(channel.guildId);
+
+        // Posting needs Send Messages; report it once instead of failing every poll.
+        const permissions = channel.permissionsFor?.(client.user);
+        if (permissions && !permissions.has(PermissionFlagsBits.SendMessages)) {
+            if (!warnedChannels.has(channelId)) {
+                warnedChannels.add(channelId);
+                console.warn(`Tracker: missing Send Messages in channel ${channelId}; skipping it.`);
+            }
+            return;
+        }
 
         if (record.name !== gameName) {
             record.name = gameName;

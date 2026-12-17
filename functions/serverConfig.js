@@ -762,6 +762,40 @@ async function applyServerProfile(guild, changedKeys = null) {
     });
 }
 
+// Old tracker entries used update/visit/ping; normalize them to the split flags.
+function migrateDistribution(distribution) {
+    if (!distribution || typeof distribution !== "object" || Array.isArray(distribution)) return false;
+    let changed = false;
+
+    for (const [channelId, universes] of Object.entries(distribution)) {
+        const list = Array.isArray(universes) ? universes : [universes];
+        const migrated = list.map(entry => {
+            if (!entry || typeof entry !== "object") return entry;
+            if (entry.update === undefined && entry.visit === undefined && entry.ping === undefined) return entry;
+
+            const next = { ...entry };
+            if (next.update !== undefined) {
+                next.updateSet = next.update;
+                delete next.update;
+            }
+            if (next.visit !== undefined) {
+                next.visitSet = next.visit;
+                delete next.visit;
+            }
+            if (next.ping !== undefined) {
+                next.updatePing = next.ping;
+                if (next.ping === true) next.visitPing = true;
+                delete next.ping;
+            }
+            changed = true;
+            return next;
+        });
+        distribution[channelId] = Array.isArray(universes) ? migrated : migrated[0];
+    }
+
+    return changed;
+}
+
 // Old configurations referenced wikis by key. Keys still resolve, but drop
 // references to wikis that no longer exist so the name-based editor stays clean.
 function migrateSavedConfig(config) {
@@ -810,6 +844,7 @@ function migrateSavedConfig(config) {
                 }
             }
         }
+        if (migrateDistribution(entry.tracker?.distribution)) changed = true;
     }
     return changed;
 }
