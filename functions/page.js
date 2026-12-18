@@ -388,10 +388,12 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
         // WikiSEO description / image take precedence over the normal extract.
         const pageProps = page.pageprops || {};
         const seoDescription = typeof pageProps.description === "string" ? pageProps.description.trim() : "";
+        // A lone "." is a placeholder, not a real description.
+        const usableSeoDescription = seoDescription && seoDescription !== "." ? seoDescription : "";
         // page_image_free first, then the generic page image.
         const seoImageName = String(pageProps.page_image_free || pageProps.image || "").trim();
 
-        const extract = seoDescription || (page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null);
+        const extract = usableSeoDescription || (page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null);
 
         let fullImageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
         if (seoImageName) {

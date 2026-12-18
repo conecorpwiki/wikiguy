@@ -1,6 +1,7 @@
 const { fetch, assertJsonResponse } = require("./utils.js");
 const { getBotUserAgent } = require("../bot/name.js");
 const {
+    AttachmentBuilder,
     ContainerBuilder,
     MediaGalleryBuilder,
     MediaGalleryItemBuilder,
@@ -10,6 +11,28 @@ const {
     MessageFlags,
     TextDisplayBuilder
 } = require("discord.js");
+
+const sharp = (() => {
+    try {
+        return require("sharp");
+    } catch {
+        return null;
+    }
+})();
+
+// Media galleries cannot show SVGs, so rasterize the preview to a PNG.
+async function renderSvgPreview(url) {
+    if (!sharp) return null;
+    const res = await fetch(url, {
+        headers: { "User-Agent": getBotUserAgent() },
+        signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = Buffer.from(await res.arrayBuffer());
+    const png = await sharp(body, { density: 192 }).png().toBuffer();
+    const name = `file-preview-${Date.now()}.png`;
+    return { attachment: new AttachmentBuilder(png, { name }), url: `attachment://${name}` };
+}
 
 // file replies must never ping or notify anyone, including the user who
 // triggered them. `parse: []` disables user/role/everyone mentions in the
@@ -126,17 +149,39 @@ async function handleFileRequest(wikiConfig, fileName, interaction) {
         const title = page.title;
 
         const container = new ContainerBuilder();
+        const files = [];
 
         const isPictureOrVideo = mime.startsWith("image/") || mime.startsWith("video/");
+        const isSvg = /svg/i.test(mime) || /\.svg($|\?)/i.test(String(url));
 
-        if (isPictureOrVideo) {
+        if (isPictureOrVideo && isSvg) {
+            // A media gallery cannot render SVGs: convert the preview to PNG.
+            let preview = null;
+            try {
+                preview = await renderSvgPreview(url);
+            } catch (error) {
+                console.warn("Could not rasterize the SVG file preview:", error.message);
+            }
+
+            if (preview) {
+                files.push(preview.attachment);
+                const mediaGallery = new MediaGalleryBuilder();
+                mediaGallery.addItems(new MediaGalleryItemBuilder().setURL(preview.url));
+                container.addMediaGalleryComponents(mediaGallery);
+            } else {
+                container.addTextDisplayComponents(
+                    new TextDisplayBuilder().setContent(`[Download ${title}](<${url}>)`)
+                );
+            }
+        } else if (isPictureOrVideo) {
             const mediaGallery = new MediaGalleryBuilder();
             mediaGallery.addItems(new MediaGalleryItemBuilder().setURL(url));
             container.addMediaGalleryComponents(mediaGallery);
         } else {
-            // audio or non-media
-            const fileComp = new FileBuilder().setURL(url);
-            container.addFileComponents(fileComp);
+            // FileBuilder only accepts attachment:// references, so link instead.
+            container.addTextDisplayComponents(
+                new TextDisplayBuilder().setContent(`[Download ${title}](<${url}>)`)
+            );
         }
 
         // action row with button
@@ -163,6 +208,7 @@ async function handleFileRequest(wikiConfig, fileName, interaction) {
         return await reply.call(interaction, {
             content: "",
             components: [container],
+            ...(files.length > 0 ? { files } : {}),
             flags: MessageFlags.IsComponentsV2,
             allowedMentions: NO_MENTIONS
         });
