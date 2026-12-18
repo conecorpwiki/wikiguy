@@ -1,6 +1,6 @@
 const { ActivityType } = require("discord.js");
 
-// Rotated every five minutes.
+// rotated every five minutes.
 const STATUS_OPTIONS = [
     { type: ActivityType.Watching, text: "wiki pages" },
     { type: 4, text: "just send [[a page]] or {{:a page}}!" },
@@ -24,7 +24,7 @@ function applyStatus(client) {
     }
 }
 
-// Sets the current status and moves to the next one.
+// sets the current status and moves to the next one.
 function setDefaultStatus(client, advance = false) {
     if (advance) statusIndex = (statusIndex + 1) % STATUS_OPTIONS.length;
     applyStatus(client);

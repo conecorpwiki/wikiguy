@@ -1,13 +1,13 @@
-// --- WIKI CONFIGURATION ---
-// @deprecated Servers are configured with /setup. This file is
-// kept only for deployment-level defaults and values that cannot be per-server
+// --- wiki configuration ---
+// @deprecated servers are configured with /panel. this file is
+// kept only for deployment-level defaults and values that can't be per-server
 // (built-in wiki presets, channel mapping, tracker universes, server locks).
 const BOT_NAME = "4wiki";
 
-// Wiki presets. Each entry is one wiki the bot can talk to. Which presets a
-// server uses is configured per server in `editMe` below (and via /setup).
+// wiki presets. each entry is one wiki the bot can talk to. which presets a
+// server uses is configured per server in `editMe` below (and via /panel).
 const WIKIS = {
-    // Wikipedia (the default wiki when a server has not chosen one)
+    // wikipedia (the default wiki when a server hasn't chosen one)
     "wikipedia-en": {
         name: "English Wikipedia",
         baseUrl: "https://en.wikipedia.org",
@@ -18,28 +18,29 @@ const WIKIS = {
     }
 };
 
-// Map a channel or category ID to a wiki.
+// map a channel or category id to a wiki.
 const WIKI_MAP = {
     "ID": "wiki-key"
 };
 
-// Enable or disable slash commands globally. Disabled commands are not
-// registered with Discord. Servers can turn individual commands off/on with
-// `editMe` below or with /setup.
+// enable or disable slash commands globally. disabled commands are not
+// registered with discord. servers can turn individual commands off/on with
+// `editMe` below or with /panel.
 const COMMANDS = {
     speedrun: false,
     contribs: false,
     wiki: true,
+    game: true,
     parse: false,
     user: false,
     random: false,
     cosmetic: false,
-    setup: true,
+    panel: true,
     upload: false
 };
 
-// Background features. Servers can override these with `editMe` or /setup.
-// Only inline text is on by default; everything else is enabled per server.
+// background features. servers can override these with `editMe` or /panel.
+// only inline text is on by default; everything else is enabled per server.
 const FEATURES = {
     inlineText: true,
     visitTracker: false,
@@ -51,30 +52,30 @@ const FEATURES = {
     contributionScores: true
 };
 
-// User IDs allowed to use /setup even without Manage Server.
+// user ids allowed to use /panel even without Manage Server.
 const ADMIN_USER_IDS = ["538674236127182866"];
 
-// Settings saved by /setup live in data/server-config.json. A copy is written
+// settings saved by /panel live in data/server-config.json. a copy is written
 // to backups/ on startup and every `intervalMs`, keeping `retention` files.
-// The newest readable backup is restored automatically if the data file is
+// the newest readable backup is restored automatically if the data file is
 // missing or corrupt.
 const CONFIG_BACKUP = {
     intervalMs: 12 * 60 * 60 * 1000, // 12 hours
-    // After /setup edits, back up once the server has been idle this long.
+    // after /panel edits, back up once the server has been idle this long.
     debounceMs: 2 * 60 * 1000,
     retention: 30
 };
 
-// --- PER-SERVER CONFIGURATION ---
-// Keyed by Discord server (guild) ID. `default` applies to every server.
-// Anything saved with /setup is stored in data/server-config.json and takes
+// --- per-server configuration ---
+// keyed by discord server (guild) id. `default` applies to every server.
+// anything saved with /panel is stored in data/server-config.json and takes
 // precedence over this object.
 //
-// Each entry may set:
+// each entry may set:
 //   name, pfp, bio, banner  - the bot's server profile (applied with editMe)
 //   defaultWiki            - wiki preset used when nothing else says otherwise
 //   wikis                  - wiki presets enabled in this server (null = all)
-//   customWikis            - extra wiki presets for this server (added by /setup)
+//   customWikis            - extra wiki presets for this server (added by /panel)
 //   wikiMap                - channel/category ID -> wiki key (replaces WIKI_MAP)
 //   commands               - { commandName: true/false }
 //   features               - { featureName: true/false }
@@ -106,7 +107,7 @@ const editMe = {
         talkChannelId: null
     },
 
-    // DOORS Wiki server (/upload, deletion watcher, talk watcher)
+    // doors wiki server (/upload, deletion watcher, talk watcher)
     "1018420500839530536": {
         name: "DOORS Wiki",
         commands: {
@@ -114,7 +115,7 @@ const editMe = {
         }
     },
 
-    // untitled tag game server (/cosmetic, Roblox trackers)
+    // untitled tag game server (/cosmetic, roblox trackers)
     "996487363624710356": {
         name: "untitled tag game",
         commands: {
@@ -124,7 +125,7 @@ const editMe = {
     }
 };
 
-// --- UPLOAD (fih) ---
+// --- upload (fih) ---
 // /upload is exclusive to this server.
 const UPLOAD = {
     guildId: "1018420500839530536",
@@ -134,17 +135,17 @@ const UPLOAD = {
     sessionTtlMs: 10 * 60 * 1000
 };
 
-// --- COSMETIC (derik) ---
+// --- cosmetic (derik) ---
 // /cosmetic is exclusive to this server.
 const COSMETIC = {
     guildId: "996487363624710356"
 };
 
-// --- ROBLOX TRACKER (derik + fih) ---
-// The tracker shares the Discord client. `distribution` maps a Discord channel
-// to one or more Roblox universe IDs; an entry may be an object such as
+// --- roblox tracker (derik + fih) ---
+// the tracker shares the discord client. `distribution` maps a discord channel
+// to one or more roblox universe ids; an entry may be an object such as
 // { universeId: "123", ping: false, frequency: 1000000000 }. `guildId` limits
-// tracker announcements and Discord scheduled events to that server.
+// tracker announcements and discord scheduled events to that server.
 const TRACKER = {
     guildId: "996487363624710356",
     distribution: {
@@ -166,8 +167,8 @@ const TRACKER = {
     intervalMs: 3 * 60 * 1000
 };
 
-// Event tracker. It polls Roblox's public virtual-events endpoint and posts
-// Discord Components V2 announcements.
+// event tracker. it polls roblox's public virtual-events endpoint and posts
+// discord components v2 announcements.
 const EVENT_TRACKER = {
     enabled: true,
     visibility: "public",
@@ -179,14 +180,14 @@ const EVENT_TRACKER = {
     requestStaggerMs: 750
 };
 
-// --- WATCHERS (fih) ---
-// Posts newly added candidates from Category:Candidates_for_deletion.
+// --- watchers (fih) ---
+// posts newly added candidates from Category:Candidates_for_deletion.
 const DELETION_CHANNEL_ID = "1021805956344066129";
 const DELETION_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const DELETION_ROLE_PING = "<@&1570491422321148044>";
 const DELETION_WIKI = "doors-en";
 
-// Posts newly created talk-page topics through a webhook.
+// posts newly created talk-page topics through a webhook.
 const TALK_CHANNEL_ID = "1018420502286581817";
 const TALK_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const TALK_WIKI = "doors-en";

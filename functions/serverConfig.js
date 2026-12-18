@@ -26,28 +26,28 @@ const STATE_PATH = path.join(DATA_DIR, "server-config.json");
 const BACKUP_DIR = path.join(__dirname, "..", "backups");
 const BACKUP_PATTERN = /^server-config-.*\.json$/;
 
-// Slash commands that only exist in one server, no matter what a server saves.
+// slash commands that only exist in one server, no matter what a server saves.
 const GUILD_LOCKED_COMMANDS = {
     upload: UPLOAD?.guildId,
     cosmetic: COSMETIC?.guildId
 };
 
-// Background features that only run in one server.
+// background features that only run in one server.
 const GUILD_LOCKED_FEATURES = {
-    // Discord scheduled events are Derik's feature: only that server.
+    // discord scheduled events are derik's feature: only that server.
     discordEvents: TRACKER?.guildId,
-    // fih's watchers and uploads: only the DOORS Wiki server.
+    // fih's watchers and uploads: only the doors wiki server.
     deletionWatch: UPLOAD?.guildId,
     talkWatch: UPLOAD?.guildId,
     uploads: UPLOAD?.guildId
 };
 
-// Speedrun games (sb64, sr, abj, utg, ufg) are available in every server;
-// each server picks them in the Speedrun configuration modal.
+// speedrun games (sb64, sr, abj, utg, ufg) are available in every server;
+// each server picks them in the speedrun configuration modal.
 
 let saved = {};
 
-// Another instance (or an external edit) may change the data file. Re-read it
+// another instance (or an external edit) may change the data file. re-read it
 // when its modification time changed instead of serving a stale memory copy.
 let lastMtime = null;
 let lastMtimeCheck = 0;
@@ -73,24 +73,24 @@ function readJson(file) {
     return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-// Always start a write from the latest file so another server's entry is never
+// always start a write from the latest file so another server's entry is never
 // overwritten with a stale in-memory copy.
 function readSavedFromDisk() {
     try {
         if (!fs.existsSync(STATE_PATH)) {
-            // Never let a missing file turn a write into an empty configuration.
+            // never let a missing file turn a write into an empty configuration.
             return Object.keys(saved).length > 0 ? structuredClone(saved) : {};
         }
         const parsed = readJson(STATE_PATH);
         return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
     } catch (error) {
         console.warn("Could not read data/server-config.json, using memory:", error.message);
-        // Deep clone so a failed mutation cannot alter the saved snapshot.
+        // deep clone so a failed mutation can't alter the saved snapshot.
         return structuredClone(saved);
     }
 }
 
-// Writes to a temp file first and renames it into place, so a crash or a full
+// writes to a temp file first and renames it into place, so a crash or a full
 // disk can never leave a half-written data file.
 function persist(data) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -160,8 +160,8 @@ function startConfigBackups(intervalMs) {
     return timer;
 }
 
-// After /admin edits, wait until the server stops changing things, then back
-// up once. Every new edit restarts the wait.
+// after /admin edits, wait until the server stops changing things, then back
+// up once. every new edit restarts the wait.
 let backupTimer = null;
 
 function scheduleConfigBackup() {
@@ -175,7 +175,7 @@ function scheduleConfigBackup() {
     backupTimer.unref?.();
 }
 
-// Reads data/server-config.json. If it is missing or corrupt, the newest
+// reads data/server-config.json. if it's missing or corrupt, the newest
 // readable backup is restored instead, so /admin settings survive data loss.
 function load() {
     if (fs.existsSync(STATE_PATH)) {
@@ -219,7 +219,7 @@ function deepMerge(base, override) {
     }
     const result = { ...base };
     for (const [key, value] of Object.entries(override)) {
-        // Distribution maps are complete snapshots: replace them so channels
+        // distribution maps are complete snapshots: replace them so channels
         // removed in /admin actually disappear.
         if (key === "distribution") {
             result[key] = value;
@@ -248,7 +248,7 @@ function getSavedConfig(guildId) {
     return id && saved[id] ? saved[id] : {};
 }
 
-// Every server that has saved settings or editMe defaults.
+// every server that has saved settings or editMe defaults.
 function getConfiguredGuildIds() {
     return [...new Set([
         ...Object.keys(saved),
@@ -256,7 +256,7 @@ function getConfiguredGuildIds() {
     ])];
 }
 
-// A server counts as set up once it has saved settings (or has editMe defaults).
+// a server counts as set up once it has saved settings (or has editMe defaults).
 function isServerConfigured(guildId) {
     if (!guildId) return true;
     const id = String(guildId);
@@ -287,7 +287,7 @@ function resetServerOverrides(guildId) {
         delete current[id];
         persist(current);
         saved = current;
-        // A stale archive would revive the settings on the next restart.
+        // a stale archive would revive the settings on the next restart.
         let durable = true;
         try {
             const archiveDir = path.join(DATA_DIR, "archive");
@@ -302,7 +302,7 @@ function resetServerOverrides(guildId) {
             console.warn("Could not remove archived settings:", error.message);
             durable = false;
         }
-        // Back up immediately so a pre-reset backup is never the newest one.
+        // back up immediately so a pre-reset backup is never the newest one.
         if (!createBackup("after reset")) durable = false;
         if (!durable) {
             console.error("Reset was saved but is not durable: archive cleanup or backup failed.");
@@ -314,8 +314,8 @@ function resetServerOverrides(guildId) {
     }
 }
 
-// When the bot is removed from a server its saved settings are moved to
-// data/archive/ instead of just being lost, and restored if it is added back.
+// when the bot is removed from a server its saved settings are moved to
+// data/archive/ instead of just being lost, and restored if it's added back.
 function archiveServerConfig(guildId) {
     const id = String(guildId);
     const current = readSavedFromDisk();
@@ -352,7 +352,7 @@ function restoreServerConfig(guildId) {
         current[id] = parsed;
         persist(current);
         saved = current;
-        // The settings are active now; a failed cleanup must not report failure.
+        // the settings are active now; a failed cleanup must not report failure.
         try {
             fs.rmSync(path.join(archiveDir, latest), { force: true });
         } catch (error) {
@@ -366,12 +366,12 @@ function restoreServerConfig(guildId) {
 }
 
 function getServerCommandEnabled(guildId, commandName) {
-    if (commandName === "setup") return true;
+    if (commandName === "panel" || commandName === "setup") return true;
     const lockedGuild = GUILD_LOCKED_COMMANDS[commandName];
     if (lockedGuild && String(guildId) !== String(lockedGuild)) return false;
     const config = getServerConfig(guildId);
     const value = config.commands?.[commandName];
-    // A per-server choice wins over the global default in config.js.
+    // a per-server choice wins over the global default in config.js.
     if (typeof value === "boolean") return value;
     return COMMANDS[commandName] !== false;
 }
@@ -380,8 +380,8 @@ function isCommandInAnyServer(commandName) {
     return !GUILD_LOCKED_COMMANDS[commandName];
 }
 
-// Whether a command/feature/preset can run in this server at all (ignoring
-// whether it is currently toggled on). Used to hide irrelevant options.
+// whether a command/feature/preset can run in this server at all (ignoring
+// whether it's currently toggled on). used to hide irrelevant options.
 function isCommandAvailableInServer(guildId, commandName) {
     const lockedGuild = GUILD_LOCKED_COMMANDS[commandName];
     return !lockedGuild || String(guildId) === String(lockedGuild);
@@ -405,12 +405,12 @@ function isSpeedrunGameEnabled(guildId, subcommand) {
     const config = getServerConfig(guildId);
 
     if (!guildId) {
-        // DMs cannot be configured: keep the default games available.
+        // dms can't be configured: keep the default games available.
         const games = Array.isArray(config.speedrunGames) ? config.speedrunGames : ["sb64", "sr", "abj"];
         return games.includes(subcommand);
     }
 
-    // Nothing is on until a server checks games in the Speedrun modal.
+    // nothing is on until a server checks games in the speedrun modal.
     return Array.isArray(config.speedrunGames) && config.speedrunGames.includes(subcommand);
 }
 
@@ -419,14 +419,14 @@ function getEnabledWikiKeys(guildId) {
     const catalogue = getServerWikis(guildId);
     if (Array.isArray(config.wikis) && config.wikis.length > 0) {
         const enabled = config.wikis.filter(key => catalogue[key]);
-        // If the saved list references wikis that no longer exist, fall back to
+        // if the saved list references wikis that no longer exist, fall back to
         // everything instead of leaving the server with no usable wiki.
         if (enabled.length > 0) return enabled;
     }
     return Object.keys(catalogue);
 }
 
-// The global presets plus the ones added with /admin in this server.
+// the global presets plus the ones added with /admin in this server.
 function getCustomWikis(guildId) {
     const config = getServerConfig(guildId);
     const custom = config.customWikis;
@@ -440,7 +440,7 @@ function getServerWikis(guildId) {
     return Object.fromEntries(Object.entries(all).filter(([key]) => !removed.has(key)));
 }
 
-// Built-in presets a server removed with /admin (reversible with Reset).
+// built-in presets a server removed with /admin (reversible with Reset).
 function getRemovedWikiKeys(guildId) {
     const list = getServerConfig(guildId).removedWikis;
     return Array.isArray(list) ? list.filter(key => typeof key === "string") : [];
@@ -463,8 +463,8 @@ function setRemovedWikiKeys(guildId, keys) {
     }
 }
 
-// Removes a custom wiki, or marks a built-in preset as removed for this server.
-// Accepts the internal key or the wiki prefix.
+// removes a custom wiki, or marks a built-in preset as removed for this server.
+// accepts the internal key or the wiki prefix.
 function removeWiki(guildId, key) {
     if (!guildId || !key) return false;
     const id = String(guildId);
@@ -480,7 +480,7 @@ function removeWiki(guildId, key) {
     return false;
 }
 
-// A server that saved its own channel -> wiki map replaces the global one.
+// a server that saved its own channel -> wiki map replaces the global one.
 function getServerWikiMap(guildId) {
     const config = getServerConfig(guildId);
     const savedMap = config.wikiMap;
@@ -494,17 +494,17 @@ function resolveWikiKey(guildId, value) {
     const input = String(value).trim();
     if (catalogue[input]) return input;
 
-    // Wiki names are the user-facing identifier, matched case-insensitively.
+    // wiki names are the user-facing identifier, matched case-insensitively.
     const lower = input.toLowerCase();
     const byName = Object.keys(catalogue).filter(key => String(catalogue[key].name || "").toLowerCase() === lower);
     if (byName.length === 1) return byName[0];
     if (byName.length > 1) {
-        // Two wikis share a name apart from capitalisation: require exact case.
+        // two wikis share a name apart from capitalisation: require exact case.
         const exact = byName.filter(key => catalogue[key].name === input);
         return exact.length === 1 ? exact[0] : null;
     }
 
-    // Prefixes still resolve for older configurations.
+    // prefixes still resolve for older configurations.
     return Object.keys(catalogue)
         .find(key => String(catalogue[key].prefix || "").toLowerCase() === lower) || null;
 }
@@ -524,7 +524,7 @@ function setCustomWiki(guildId, key, wiki) {
         customWikis: { ...(merged.customWikis || {}), [key]: wiki }
     };
     if (Array.isArray(merged.wikis)) {
-        // Keep only wikis that still exist, then make sure the new one is on.
+        // keep only wikis that still exist, then make sure the new one is on.
         patch.wikis = [...new Set([
             ...merged.wikis.filter(item => catalogue[item] || item === key),
             key
@@ -533,7 +533,7 @@ function setCustomWiki(guildId, key, wiki) {
     return setServerOverrides(id, patch);
 }
 
-// Replaces (or clears) the server's channel -> wiki map.
+// replaces (or clears) the server's channel -> wiki map.
 function setWikiMap(guildId, map) {
     if (!guildId) return false;
     const id = String(guildId);
@@ -582,7 +582,7 @@ function getUserLookupConfig(guildId) {
     };
 }
 
-// Who may use interwiki links. Empty role/user lists = everyone.
+// who may use interwiki links. empty role/user lists = everyone.
 function getInterwikiRoles(guildId) {
     const list = getServerConfig(guildId).interwikiRoles;
     return Array.isArray(list) ? list.filter(id => typeof id === "string") : [];
@@ -599,7 +599,7 @@ function getWatcherChannel(guildId, kind) {
     return config[key] || (kind === "talk" ? TALK_CHANNEL_ID : DELETION_CHANNEL_ID) || null;
 }
 
-// These features run in one server each, so their saved settings are read from
+// these features run in one server each, so their saved settings are read from
 // that server (config.js values are the defaults).
 function getUploadConfig() {
     return { ...UPLOAD, ...(getServerConfig(UPLOAD?.guildId).upload || {}) };
@@ -610,14 +610,14 @@ function getTrackerConfig(guildId) {
     return { ...TRACKER, ...(getServerConfig(id).tracker || {}) };
 }
 
-// Visit pings can use their own role; it falls back to the update role.
+// visit pings can use their own role; it falls back to the update role.
 function getVisitPingRoleId(guildId) {
     const config = getServerConfig(guildId);
     return config.visitPingRoleId || getTrackerRoleId(guildId);
 }
 
-// Every configured route with the server that supplied it (null = operator
-// route from config.js). Used to enforce route ownership at delivery.
+// every configured route with the server that supplied it (null = operator
+// route from config.js). used to enforce route ownership at delivery.
 function getTrackerRoutes() {
     const routes = new Map();
     for (const [channelId, universes] of Object.entries(TRACKER?.distribution || {})) {
@@ -637,7 +637,7 @@ function getTrackerRoutes() {
     return routes;
 }
 
-// Every server's saved distribution is merged over the global one, so a
+// every server's saved distribution is merged over the global one, so a
 // tracker configured in one server still tracks its channels.
 function getTrackerDistributions() {
     const merged = {
@@ -657,7 +657,7 @@ function getTrackerDistributions() {
     return merged;
 }
 function getEventTrackerConfig(guildId) {
-    // Shared scheduler/query policy is operator-owned: without a guild only the
+    // shared scheduler/query policy is operator-owned: without a guild only the
     // deployment defaults apply, never another guild's saved overrides.
     if (!guildId) return { ...EVENT_TRACKER };
     return { ...EVENT_TRACKER, ...(getServerConfig(guildId).eventTracker || {}) };
@@ -669,13 +669,13 @@ function getWatcherInterval(guildId, kind) {
     return config[key] || (kind === "talk" ? TALK_CHECK_INTERVAL_MS : DELETION_CHECK_INTERVAL_MS);
 }
 
-// Wiki the deletion watcher reads (config.js default, overridable per server).
+// wiki the deletion watcher reads (config.js default, overridable per server).
 function getDeletionWiki(guildId) {
     const config = getServerConfig(guildId);
     return config.deletionWiki || DELETION_WIKI;
 }
 
-// Wikis the talk page watcher monitors. Empty selection falls back to the
+// wikis the talk page watcher monitors. empty selection falls back to the
 // server's default wiki.
 function getTalkWikis(guildId) {    const config = getServerConfig(guildId);
     const catalogue = getServerWikis(guildId);
@@ -698,12 +698,12 @@ function getDefaultWikiKey(guildId) {
     const config = getServerConfig(guildId);
     const catalogue = getServerWikis(guildId);
 
-    // An explicit default only counts when that wiki is enabled here.
+    // an explicit default only counts when that wiki is enabled here.
     if (config.defaultWiki && catalogue[config.defaultWiki] && isWikiEnabled(guildId, config.defaultWiki)) {
         return config.defaultWiki;
     }
 
-    // Otherwise use the default of the enabled set, or the first enabled wiki.
+    // otherwise use the default of the enabled set, or the first enabled wiki.
     const enabled = getEnabledWikiKeys(guildId);
     return enabled.find(key => catalogue[key]?.default) || enabled[0] || null;
 }
@@ -723,13 +723,13 @@ function getTrackerRoleId(guildId) {
     return config.trackerRoleId || TRACKER?.roleId || null;
 }
 
-// Custom emoji shown on /speedrun buttons (falls back to config.js).
+// custom emoji shown on /speedrun buttons (falls back to config.js).
 function getSpeedrunEmoji(guildId) {
     const config = getServerConfig(guildId);
     return config.speedrunEmoji || EMOJIS?.speedrun || null;
 }
 
-// Custom emoji shown in contribution score lists (falls back to config.js).
+// custom emoji shown in contribution score lists (falls back to config.js).
 function getContribsEmoji(guildId) {
     const config = getServerConfig(guildId);
     return config.contribsEmoji || EMOJIS?.contribs || null;
@@ -739,7 +739,7 @@ function isAdminUser(userId) {
     return ADMIN_USER_IDS.map(String).includes(String(userId));
 }
 
-// Applies the saved profile to the bot's per-server profile. With changedKeys,
+// applies the saved profile to the bot's per-server profile. with changedKeys,
 // only those fields are sent (so clearing a field removes it); without it,
 // only non-empty fields are applied (so a restart doesn't wipe anything).
 async function applyServerProfile(guild, changedKeys = null) {
@@ -761,7 +761,7 @@ async function applyServerProfile(guild, changedKeys = null) {
     set("pfp", "avatar", profile.pfp, 2000);
     set("banner", "banner", profile.banner, 2000);
 
-    // A guild avatar/banner URL contains its server ID: never apply one that
+    // a guild avatar/banner URL contains its server id: never apply one that
     // belongs to a different server.
     const fromOtherGuild = url => {
         const match = String(url || "").match(/\/guilds\/(\d+)\//);
@@ -781,7 +781,7 @@ async function applyServerProfile(guild, changedKeys = null) {
     });
 }
 
-// Old tracker entries used update/visit/ping; normalize them to the split flags.
+// old tracker entries used update/visit/ping; normalize them to the split flags.
 function migrateDistribution(distribution) {
     if (!distribution || typeof distribution !== "object" || Array.isArray(distribution)) return false;
     let changed = false;
@@ -825,21 +825,21 @@ function migrateDistribution(distribution) {
     return changed;
 }
 
-// Old configurations referenced wikis by key. Keys still resolve, but drop
+// old configurations referenced wikis by key. keys still resolve, but drop
 // references to wikis that no longer exist so the name-based editor stays clean.
 function migrateSavedConfig(config) {
     let changed = false;
     for (const [id, entry] of Object.entries(config)) {
         if (!entry || typeof entry !== "object") continue;
         const custom = entry.customWikis && typeof entry.customWikis === "object" ? entry.customWikis : {};
-        // Effective catalogue for this server, including inherited entries.
+        // effective catalogue for this server, including inherited entries.
         const catalogue = {
             ...WIKIS,
             ...(editMe?.default?.customWikis || {}),
             ...(editMe?.[id]?.customWikis || {}),
             ...custom
         };
-        // Arrays replace instead of merging (same rule as getServerConfig).
+        // arrays replace instead of merging (same rule as getServerConfig).
         const removedList = Array.isArray(entry.removedWikis)
             ? entry.removedWikis
             : Array.isArray(editMe?.[id]?.removedWikis)
@@ -880,10 +880,10 @@ function migrateSavedConfig(config) {
     return changed;
 }
 
-// Load saved settings (or the newest backup) once when the module is first used.
+// load saved settings (or the newest backup) once when the module is first used.
 load();
 
-// Migrate old key-based references once, then keep the cleaned file.
+// migrate old key-based references once, then keep the cleaned file.
 if (migrateSavedConfig(saved)) {
     try {
         persist(saved);
@@ -893,7 +893,7 @@ if (migrateSavedConfig(saved)) {
     }
 }
 
-// Fills in profile values that Discord already has but the data file lost
+// fills in profile values that discord already has but the data file lost
 // (for example after a redeploy), so the panel knows about them again.
 function captureServerProfile(guild) {
     const member = guild?.members?.me;

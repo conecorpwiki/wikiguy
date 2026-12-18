@@ -8,7 +8,7 @@ const {
 } = require("discord.js");
 const { getBotName } = require("./name.js");
 
-// Remember which DM was sent to which user, so the message can be edited
+// remember which dm was sent to which user, so the message can be edited
 // instead of sent again.
 const STATE_PATH = path.join(__dirname, "..", "data", "intro-messages.json");
 
@@ -19,7 +19,7 @@ function loadState() {
         const parsed = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
         lastKnownState = parsed && typeof parsed === "object" ? parsed : {};
     } catch (error) {
-        // Keep the last readable snapshot; an empty state would drop records.
+        // keep the last readable snapshot; an empty state would drop records.
         if (error.code !== "ENOENT") {
             console.warn("introMessage: could not read state, keeping the last snapshot:", error.message);
         }
@@ -30,7 +30,7 @@ function loadState() {
 function saveState(record) {
     try {
         fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-        // Merge into the latest file so a concurrent welcome send is not lost.
+        // merge into the latest file so a concurrent welcome send isn't lost.
         const current = loadState();
         Object.assign(current, record);
         fs.writeFileSync(STATE_PATH, `${JSON.stringify(current, null, 2)}\n`);
@@ -39,7 +39,7 @@ function saveState(record) {
     }
 }
 
-// One welcome at a time per inviter, so overlapping joins cannot duplicate DMs.
+// one welcome at a time per inviter, so overlapping joins can't duplicate DMs.
 const pendingSends = new Map();
 
 function withUserLock(userId, task) {
@@ -58,7 +58,7 @@ async function findInviterId(guild) {
         const entry = logs.entries.find(item => item.targetId === guild.client?.user?.id);
         if (entry?.executorId) return entry.executorId;
     } catch {
-        // No View Audit Log permission: fall back to the owner.
+        // no View Audit Log permission: fall back to the owner.
     }
     return guild.ownerId;
 }
@@ -70,19 +70,19 @@ function buildIntroPayload(botName, applicationId, adminCommandId) {
             "## Getting started",
             `Thanks for using ${botName}! I can embed wiki pages from \`[[Page]]\` or \`{{Template}}\` links, search wikis, show speedrun leaderboards, user profiles and more.`,
             adminCommandId
-                ? `Get started using the bot by setting up </setup:${adminCommandId}> now.`
-                : "Get started using the bot by setting up `/setup` now."
+                ? `Get started using the bot by setting up </panel:${adminCommandId}> now.`
+                : "Get started using the bot by setting up `/panel` now."
         ].join("\n\n"))
     );
 
     const note = new TextDisplayBuilder().setContent(
-        `Note: You are receiving this message because you authorized [${botName}](<https://discord.com/oauth2/authorize?client_id=${applicationId}>) to your profile or a server you manage.`
+        `-# Note: You are receiving this message because you authorized [${botName}](<https://discord.com/oauth2/authorize?client_id=${applicationId}>) to your profile or a server you manage.`
     );
 
     return { components: [container, note], flags: MessageFlags.IsComponentsV2 };
 }
 
-// Sends (or refreshes) the welcome DM to whoever added the bot.
+// sends (or refreshes) the welcome dm to whoever added the bot.
 async function sendIntroMessage(client, guild, adminCommandId = null) {
     const inviterId = await findInviterId(guild);
     if (!inviterId) return null;
@@ -97,7 +97,7 @@ async function deliverIntro(client, inviterId, adminCommandId) {
     try {
         dm = await user.createDM();
     } catch {
-        // DMs closed or blocked: leave it.
+        // dms closed or blocked: leave it.
         return null;
     }
 
@@ -111,7 +111,7 @@ async function deliverIntro(client, inviterId, adminCommandId) {
             await message.edit(payload);
             return message;
         } catch {
-            // Gone or unreadable: fall through and send a new one.
+            // gone or unreadable: fall through and send a new one.
         }
     }
 
@@ -120,7 +120,7 @@ async function deliverIntro(client, inviterId, adminCommandId) {
         saveState({ [inviterId]: { channelId: dm.id, messageId: message.id } });
         return message;
     } catch {
-        // DMs blocked: leave it.
+        // dms blocked: leave it.
         return null;
     }
 }

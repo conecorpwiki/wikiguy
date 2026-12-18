@@ -20,7 +20,8 @@ const {
     UTG_VARIABLES
 } = require("../functions/speedrun.js");
 const { findOutfit, getOutfitChoices, buildOutfitResponse } = require("../functions/cosmetic.js");
-const { handleAdminInteraction } = require("./adminPanel.js");
+const { parsePlaceId, fetchRobloxGame, buildGameMessage, fetchUniversePlaces, fetchPlaceIcon, buildPlaceDetailsMessage } = require("../functions/robloxGame.js");
+const { handleAdminInteraction, buildModal } = require("./adminPanel.js");
 const { handleUploadInteraction } = require("./uploadfile.js");
 const {
     getServerCommandEnabled,
@@ -30,6 +31,7 @@ const {
     getServerWiki,
     getServerWikis,
     getServerConfig,
+    getSavedConfig,
     getContribsEmoji,
     getUserLookupConfig,
     getInterwikiRoles,
@@ -44,6 +46,7 @@ const {
 } = require("../config.js");
 const { getBotName, getBotUserAgent } = require("./name.js");
 const { fetch, truncateToParagraphs: truncateContentToParagraphs, assertJsonResponse } = require("../functions/utils.js");
+const { exportConfig } = require("../functions/configTransfer.js");
 
 const {
     ContainerBuilder,
@@ -64,7 +67,7 @@ const botToAuthorMap = new Map();
 const SINGLE_WIKI_KEY = Object.keys(WIKIS).length === 1 ? Object.keys(WIKIS)[0] : null;
 
 function isContribScoreEnabled(guildId) {
-    // DMs have no server configuration, and /contribs is registered there.
+    // dms have no server configuration, and /contribs is registered there.
     if (!guildId) return true;
     return getServerCommandEnabled(guildId, 'contribs') && getServerFeature(guildId, 'contributionScores');
 }
@@ -99,7 +102,7 @@ function nextRandomWikiKey(guildId) {
     return keys[Math.floor(Math.random() * keys.length)];
 }
 
-// Suggested wiki hosts for the url option (autocomplete only; any URL works).
+// suggested wiki hosts for the url option (autocomplete only; any URL works).
 const WIKI_URL_SUGGESTIONS = [
     "tagging.wiki", "farm.miraheze.org", "fischipedia.org", "sb64.conecorp.cc", "sr.conecorp.cc",
     "abj.conecorp.cc", "doorsgame.wiki", "zh.doorsgame.wiki", "pt-br.doorsgame.wiki",
@@ -137,12 +140,12 @@ function isPublicHostname(host) {
     return true;
 }
 
-// DMs (and private channels) take a wiki URL instead of a preset key.
+// dms (and private channels) take a wiki URL instead of a preset key.
 function wikiFromUrl(rawUrl) {
     const cleaned = String(rawUrl || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
     const host = cleaned.split("/")[0].toLowerCase();
     if (!host) return null;
-    // Only public destinations are allowed for URL-derived wikis.
+    // only public destinations are allowed for URL-derived wikis.
     if (!isPublicHostname(host)) return null;
 
     const match = Object.values(WIKIS).find(wiki => {
@@ -250,7 +253,7 @@ async function getCategoryChoices(wikiConfig, prefix) {
         });
         if (!res.ok) return [];
         const json = await res.json();
-        // Older wikis return the name as `*`, some as `category`, newer as `name`.
+        // older wikis return the name as `*`, some as `category`, newer as `name`.
         return (json.query?.allcategories || [])
             .map(category => ({
                 name: String(category.name ?? category.category ?? category["*"] ?? ""),
@@ -334,7 +337,7 @@ const sharp = (() => {
     }
 })();
 
-// Interwiki links can be restricted to specific users/roles per server.
+// interwiki links can be restricted to specific users/roles per server.
 function canUseInterwiki(source) {
     const guildId = source?.guildId;
     if (!guildId) return true;
@@ -342,7 +345,7 @@ function canUseInterwiki(source) {
     const roles = getInterwikiRoles(guildId);
     const users = getInterwikiUsers(guildId);
     const allowed = [...roles, ...users];
-    // Empty (or @everyone) means everyone.
+    // empty (or @everyone) means everyone.
     if (allowed.length === 0 || roles.includes(String(guildId))) return true;
 
     const member = source.member;
@@ -351,14 +354,14 @@ function canUseInterwiki(source) {
     return Boolean(member.roles?.cache?.some(role => roles.includes(role.id)));
 }
 
-// Resolves a Discord username (from wiki socials) to a user ID. Cached users
+// resolves a discord username (from wiki socials) to a user id. cached users
 // first, then a member search when the GuildMembers intent allows it; with no
 // match the caller keeps the normal wiki link.
 async function resolveDiscordUserId(source, discordUsername) {
     const name = String(discordUsername || "").trim().toLowerCase();
     if (!name) return null;
 
-    // Exact username or display name (global name), case-insensitive.
+    // exact username or display name (global name), case-insensitive.
     const matchesName = user =>
         String(user?.username || "").toLowerCase() === name ||
         String(user?.globalName || "").toLowerCase() === name;
@@ -376,15 +379,15 @@ async function resolveDiscordUserId(source, discordUsername) {
             const member = members?.find?.(item => matchesName(item.user));
             if (member) return member.id;
         } catch (error) {
-            // Missing intent or permissions: fall back to the wiki link.
+            // missing intent or permissions: fall back to the wiki link.
             console.warn(`Member search for "${discordUsername}" failed (${error.code || "error"}):`, error.message);
         }
     }
     return null;
 }
 
-// Rasterizes an SVG page image with sharp and attaches it, so the embed does
-// not depend on the wiki's thumbnail rendering. Falls back to the wiki's PNG.
+// rasterizes an SVG page image with sharp and attaches it, so the embed does
+// not depend on the wiki's thumbnail rendering. falls back to the wiki's PNG.
 function isSvgUrl(value) {
     return /\.svg($|[?/])/i.test(String(value || ""));
 }
@@ -400,7 +403,7 @@ function isPublicHttpUrl(value) {
 }
 
 async function resolvePageImage(imageUrl, imageSvgUrl) {
-    // Only rasterize when there really is an SVG to convert.
+    // only rasterize when there really is an SVG to convert.
     if (!imageSvgUrl || !isSvgUrl(imageSvgUrl) || !sharp || !isPublicHttpUrl(imageSvgUrl)) {
         return { url: imageUrl, files: [] };
     }
@@ -423,7 +426,7 @@ async function resolvePageImage(imageUrl, imageSvgUrl) {
     }
 }
 
-// Emojis that Discord rejected once are not used again this process.
+// emojis that discord rejected once aren't used again this process.
 const invalidEmojis = new Set();
 
 function safeEmoji(emoji) {
@@ -437,7 +440,7 @@ function isInvalidEmojiError(error) {
     return error?.code === 50035 && text.includes("COMPONENT_INVALID_EMOJI");
 }
 
-// Converts builders to raw component JSON with every emoji removed.
+// converts builders to raw component json with every emoji removed.
 function withoutEmojis(components) {
     const walk = node => {
         if (!node || typeof node !== "object") return node;
@@ -457,8 +460,8 @@ function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, bu
 
     const hasContent = content && content !== "No content available.";
     const hasGallery = gallery && gallery.length > 0;
-    // Embed every item up to nine; anything beyond that goes behind the
-    // overflow button. This is used by both the media gallery and the button.
+    // embed every item up to nine; anything beyond that goes behind the
+    // overflow button. this is used by both the media gallery and the button.
     const galleryLimit = hasGallery ? Math.min(gallery.length, 9) : 0;
 
     const isOnlyGalleryHeader = hasContent && content.trim() === "## Gallery";
@@ -525,7 +528,7 @@ function buildPageEmbed(title, content, imageUrl, wikiConfig, gallery = null, bu
         }
     }
 
-    // Nothing but a button: send the button on its own, without a container.
+    // nothing but a button: send the button on its own, without a container.
     if (!hasBody && actionRow) return actionRow;
     if (actionRow) container.addActionRowComponents(actionRow);
     return container;
@@ -570,7 +573,7 @@ function isInteractionTarget(target) {
 }
 
 function scheduleNotFoundDeletion(response, target) {
-    // Single-link "not found" replies are temporary, and only regular
+    // single-link "not found" replies are temporary, and only regular
     // messages (not interactions) can be deleted by the bot.
     if (isInteractionTarget(target) || !response?.delete) return;
     const deleteTimeout = setTimeout(() => response.delete().catch(() => {}), NOT_FOUND_DELETE_MS);
@@ -578,7 +581,7 @@ function scheduleNotFoundDeletion(response, target) {
 }
 
 async function handleMultiplePageRequests(pageRequests, messageOrInteraction, botMessageToEdit = null) {
-    // Confirm each page exists and keep its canonical title so button labels
+    // confirm each page exists and keep its canonical title so button labels
     // use the page's real capitalisation instead of the text the user typed.
     const resolved = await Promise.all(pageRequests.map(async request => {
         const rawName = String(request.rawPageName);
@@ -647,12 +650,12 @@ async function handleMultiplePageRequests(pageRequests, messageOrInteraction, bo
             buttonsResponse = await messageOrInteraction.channel?.send(payload);
         }
     } else if (botMessageToEdit) {
-        // Nothing valid remains after an edit, so remove the stale button message.
+        // nothing valid remains after an edit, so remove the stale button message.
         await botMessageToEdit.delete().catch(() => {});
     }
 
-    // Missing pages are reported in a separate, temporary message. When several
-    // are missing from the same wiki they are joined with commas in one notice.
+    // missing pages are reported in a separate, temporary message. when several
+    // are missing from the same wiki they're joined with commas in one notice.
     for (const { wikiConfig, pageNames } of missingByWiki.values()) {
         const subject = pageNames.length === 1
             ? `Page "${pageNames[0]}"`
@@ -726,8 +729,8 @@ function buildUserEmbed(profile, wikiConfig, discordId = null) {
 }
 
 async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, botMessageToEdit = null, buttonEmoji = null) {
-    // Only intercept the special page while contribution scores are enabled;
-    // otherwise it is handled like any other page.
+    // only intercept the special page while contribution scores are enabled;
+    // otherwise it's handled like any other page.
     if (String(rawPageName).trim().toLowerCase() === "special:contributionscores" && isContribScoreEnabled(messageOrInteraction.guildId)) {
         return await handleContribScoresRequest(messageOrInteraction, {
             toggleContribScore: isContribScoreEnabled(messageOrInteraction.guildId),
@@ -746,13 +749,13 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
     );
 
     if (explicitWiki) {
-        // Keep config.js prefixes ahead of the interwiki map, including for
+        // keep config.js prefixes ahead of the interwiki map, including for
         // callers such as slash commands that bypass initialise.js.
         wikiConfig = explicitWiki;
         rawPageName = explicitPrefix[2].trim();
     } else {
         // namespace links are also valid page names. check the configured wiki
-        // first so [[File:...]] and [[User:...]] do not trigger a slow
+        // first so [[File:...]] and [[User:...]] don't trigger a slow
         // interwiki lookup when the local page exists.
         const localPageName = String(rawPageName).split('#', 1)[0].trim();
         const localPage = await getPageData(localPageName, wikiConfig, { allowSearch: false });
@@ -805,7 +808,7 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
             return await send(payload);
         } catch (error) {
             if (!isInvalidEmojiError(error) || !payload?.components) throw error;
-            // Remember the rejected emoji and retry without any emoji.
+            // remember the rejected emoji and retry without any emoji.
             if (wikiConfig.emoji) invalidEmojis.add(String(wikiConfig.emoji));
             if (buttonEmoji) invalidEmojis.add(String(buttonEmoji));
             console.warn("Discord rejected an emoji in the components, retrying without emojis.");
@@ -839,12 +842,12 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
             }
             const discordId = await resolveDiscordUserId(messageOrInteraction, profile.discordUsername);
             const container = buildUserEmbed(profile, wikiConfig, discordId);
-            // The heading may mention the user, so never allow pings.
+            // the heading may mention the user, so never allow pings.
             return await smartReply({ content: "", components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } });
         }
 
         const requestedPageName = String(rawPageName).trim().toLowerCase();
-        // Match the prefix case-insensitively but keep the category's case.
+        // match the prefix case-insensitively but keep the category's case.
         const randomInCategory = String(rawPageName).trim().match(/^special:randomincategory\/(.+)$/i);
         if (randomInCategory) {
             const category = randomInCategory[1].trim().replace(/_/g, " ");
@@ -980,6 +983,43 @@ async function handleInteraction(interaction) {
         }
     }
 
+    // /game select: game:place:<universeId>:<placeId>; picking a place shows it.
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('game:place:')) {
+        const [, , universeId, placeId] = interaction.customId.split(':');
+        const selectedPlaceId = interaction.values[0];
+        if (!/^\d+$/.test(universeId || '') || !/^\d+$/.test(placeId || '') || !/^\d+$/.test(selectedPlaceId || '')) return;
+        try {
+            await interaction.deferUpdate();
+            const [places, iconUrl] = await Promise.all([
+                fetchUniversePlaces(universeId),
+                fetchPlaceIcon(selectedPlaceId)
+            ]);
+            const place = places.find(candidate => String(candidate.id) === selectedPlaceId);
+            if (!place) {
+                return await interaction.followUp({ content: 'That place is no longer available.', flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+            return await interaction.editReply(buildPlaceDetailsMessage({ universeId, placeId, place, places, iconUrl }));
+        } catch (err) {
+            return sendInteractionError(interaction, err, 'game select');
+        }
+    }
+
+    // /game back button: game:back:<placeId>
+    if (interaction.isButton() && interaction.customId.startsWith('game:back:')) {
+        const placeId = interaction.customId.split(':')[2];
+        if (!/^\d+$/.test(placeId || '')) return;
+        try {
+            await interaction.deferUpdate();
+            const game = await fetchRobloxGame(placeId);
+            if (game.error) {
+                return await interaction.followUp({ content: 'That game is no longer available.', flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+            return await interaction.editReply(buildGameMessage(game));
+        } catch (err) {
+            return sendInteractionError(interaction, err, 'game button');
+        }
+    }
+
     if (interaction.isButton() && interaction.customId === 'contribs:help') {
         const emojiId = getContribsEmoji(interaction.guildId);
         return interaction.reply({
@@ -991,7 +1031,7 @@ async function handleInteraction(interaction) {
     if (interaction.isAutocomplete()) {
         const focused = interaction.options.getFocused(true);
 
-        // Every command with a wiki option autocompletes the enabled wiki names.
+        // every command with a wiki option autocompletes the enabled wiki names.
         if (focused.name === 'wiki') {
             const prefix = String(focused.value || '').toLowerCase();
             const choices = getEnabledWikiKeys(interaction.guildId)
@@ -1001,7 +1041,7 @@ async function handleInteraction(interaction) {
             return interaction.respond(choices).catch(() => {});
         }
 
-        // In DMs the wiki is a URL option; suggest known hosts (any URL works).
+        // in dms the wiki is a URL option; suggest known hosts (any URL works).
         if (focused.name === 'url') {
             const prefix = String(focused.value || '').toLowerCase().replace(/^https?:\/\//, '');
             const choices = WIKI_URL_SUGGESTIONS
@@ -1050,6 +1090,26 @@ async function handleInteraction(interaction) {
 
     if (!interaction.isCommand()) return;
 
+    // Public export of the server's saved configuration (same code as the panel).
+    if (interaction.commandName === 'config') {
+        const subCommand = interaction.options.getSubcommand();
+        if (subCommand === 'export') {
+            const saved = getSavedConfig(interaction.guildId);
+            if (!interaction.guild) {
+                return interaction.reply({ content: "This only works in a server.", flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+            if (Object.keys(saved).length === 0) {
+                return interaction.reply({ content: "Nothing to export yet: change a setting with /panel first.", flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+            // Same section picker as the panel's Export button.
+            const modal = buildModal("export", interaction.guild, { origin: "command" });
+            return interaction.showModal(modal).catch(error => {
+                console.warn("Failed to show the export modal:", error.message);
+            });
+        }
+        return;
+    }
+
     if (interaction.commandName === 'contribs') {
         try {
             const category = interaction.options.getString('category') || '7';
@@ -1072,19 +1132,19 @@ async function handleInteraction(interaction) {
             let response;
             if (subCommand === 'sb64') {
                 const categoryId = interaction.options.getString('category');
-                const character = interaction.options.getString('character') || SB64_DEFAULTS.CHARACTER; // Default to Both
+                const character = interaction.options.getString('character') || SB64_DEFAULTS.CHARACTER; // default to both
                 const glitches = interaction.options.getBoolean('glitches');
 
                 const variables = {};
                 variables[SB64_VARIABLES.CHARACTER] = character;
-                variables[SB64_VARIABLES.GLITCHES] = glitches ? SB64_DEFAULTS.GLITCHES_ON : SB64_DEFAULTS.GLITCHES_OFF; // true = Glitches, false/null = Glitchless
+                variables[SB64_VARIABLES.GLITCHES] = glitches ? SB64_DEFAULTS.GLITCHES_ON : SB64_DEFAULTS.GLITCHES_OFF; // true = glitches, false/null = glitchless
 
                 response = await handleSpeedrunRequest(interaction, 'sb64', categoryId, null, variables);
             } else if (subCommand === 'sr') {
                 const filter = interaction.options.getString('filter');
                 const version = interaction.options.getString('version');
                 let levelId = interaction.options.getString('level');
-                const events = interaction.options.getString('events') || SR_DEFAULTS.EVENTS; // Default to No Events
+                const events = interaction.options.getString('events') || SR_DEFAULTS.EVENTS; // default to no events
 
                 const variables = {};
                 variables[SR_VARIABLES.EVENTS] = events;
@@ -1102,9 +1162,9 @@ async function handleInteraction(interaction) {
                         categoryId = SR_CATEGORY_IDS.INDIVIDUAL_LEVELS_V10;
                     }
                 } else {
-                    // Full game or Full game with lobby
+                    // full game or full game with lobby
                     categoryId = SR_CATEGORY_IDS.ALL_MAPS;
-                    levelId = null; // Ensure levelId is cleared for full-game categories
+                    levelId = null; // ensure levelId is cleared for full-game categories
 
                     if (filter === 'full_game_lobby') {
                         variables[SR_VARIABLES.VERSIONS] = SR_DEFAULTS.VERSION_LOBBY;
@@ -1114,7 +1174,7 @@ async function handleInteraction(interaction) {
                         } else if (version === 'v12') {
                             variables[SR_VARIABLES.VERSIONS] = SR_DEFAULTS.VERSION_V12;
                         } else if (version === 'v10') {
-                            variables[SR_VARIABLES.VERSIONS] = SR_DEFAULTS.VERSION_V11; // Map V10 to V11 for full game
+                            variables[SR_VARIABLES.VERSIONS] = SR_DEFAULTS.VERSION_V11; // map V10 to V11 for full game
                         }
                     }
                 }
@@ -1179,6 +1239,25 @@ async function handleInteraction(interaction) {
         } catch (err) {
             return sendInteractionError(interaction, err, 'cosmetic');
         }
+    } else if (interaction.commandName === 'game') {
+        const input = interaction.options.getString('game');
+        if (!parsePlaceId(input)) {
+            return interaction.reply({ content: 'Give me a Roblox game link or a place ID, e.g. `16732694052`.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        try {
+            if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
+            const game = await fetchRobloxGame(input);
+            if (game.error) {
+                return interaction.editReply({ content: `No Roblox game found for place ID \`${game.placeId}\`.`, components: [] }).catch(() => {});
+            }
+            const response = await interaction.editReply(buildGameMessage(game));
+            if (response && response.id) {
+                botToAuthorMap.set(response.id, interaction.user.id);
+                pruneMap(botToAuthorMap);
+            }
+        } catch (err) {
+            return sendInteractionError(interaction, err, 'game');
+        }
     } else if (interaction.commandName === 'wiki') {
         const wikiConfig = resolveWikiConfig(interaction);
 
@@ -1190,7 +1269,7 @@ async function handleInteraction(interaction) {
         try {
             if (!interaction.deferred && !interaction.replied) await interaction.deferReply(getEphemeralReplyOptions(interaction));
 
-            // Just the wiki link, per user request
+            // just the wiki link, per user request
             const response = await interaction.editReply({
                 content: wikiConfig.baseUrl
             });

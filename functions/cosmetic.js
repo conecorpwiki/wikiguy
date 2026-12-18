@@ -122,7 +122,7 @@ async function formatCreators(creator, wikiConfig) {
     if (!creator) return "";
     const creators = String(creator).split(/\s*&\s*/).map(cleanCreatorName).filter(Boolean);
     const formatted = await Promise.all(creators.map(async name => {
-        // One failed lookup must not discard the whole outfit response.
+        // one failed lookup must not discard the whole outfit response.
         const communityPage = await getCommunityPage(name, wikiConfig).catch(() => null);
         return communityPage ? `[${name}](${pageUrl(communityPage, wikiConfig, true)})` : name;
     }));
@@ -189,7 +189,7 @@ async function buildOutfitResponse(outfit, wikiConfig) {
         section.setThumbnailAccessory(thumbnail => thumbnail.setURL(imageUrl));
         container.addSectionComponents(section);
     } else {
-        // A Section without an accessory is invalid, so use a text display.
+        // a Section without an accessory is invalid, so use a text display.
         container.addTextDisplayComponents(new (require("discord.js").TextDisplayBuilder)().setContent(header));
     }
     container.addTextDisplayComponents(new (require("discord.js").TextDisplayBuilder)().setContent(lead));

@@ -72,22 +72,22 @@ const BACK_ID = "admin:back";
 const CONFIG_SELECT = "admin:select:config";
 const MISC_SELECT = "admin:select:misc";
 
-// Each opened modal gets a unique nonce, bound to the server it was built for,
+// each opened modal gets a unique nonce, bound to the server it was built for,
 // so a submission from another server (or an old form) can never be applied.
 const issuedModals = new Map();
 const MODAL_TTL_MS = 15 * 60 * 1000;
 
-function createModalId(type, guildId) {
+function createModalId(type, guildId, origin = "component") {
     const nonce = crypto.randomBytes(3).toString("hex");
     const now = Date.now();
     for (const [key, value] of issuedModals) {
         if (now - value.at > MODAL_TTL_MS) issuedModals.delete(key);
     }
-    issuedModals.set(nonce, { type, guildId: String(guildId || ""), at: now });
+    issuedModals.set(nonce, { type, guildId: String(guildId || ""), origin, at: now });
     return `${MODAL_PREFIX}${type}:${nonce}`;
 }
 
-// Prefilled JSON for the Add wiki modal. The example entry is dropped when it
+// prefilled JSON for the add wiki modal. the example entry is dropped when it
 // is submitted unchanged.
 const ADD_WIKI_TEMPLATE = {
     "example-wiki": {
@@ -97,7 +97,7 @@ const ADD_WIKI_TEMPLATE = {
     }
 };
 
-// The field is shown without quote characters or URL schemes; they are
+// the field is shown without quote characters or URL schemes; they are
 // restored when parsed.
 function formatLooseJson(value) {
     return JSON.stringify(value, null, 2)
@@ -106,7 +106,7 @@ function formatLooseJson(value) {
         .replace(/(:\s*)https?:\/\//g, "$1");
 }
 
-// The field shows the entries without the outer braces; the parser adds them.
+// the field shows the entries without the outer braces; the parser adds them.
 function stripOuterBraces(text) {
     const trimmed = String(text).trim();
     if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return trimmed;
@@ -117,16 +117,16 @@ const ADD_WIKI_PREFILL = stripOuterBraces(formatLooseJson(ADD_WIKI_TEMPLATE));
 
 const isHttpUrl = value => typeof value === "string" && /^https?:\/\/\S+$/i.test(value);
 
-// Shown in the wiki map editor when there is nothing to edit yet. It is
+// shown in the wiki map editor when there's nothing to edit yet. it is
 // ignored when submitted unchanged.
 const PLACEHOLDER_WIKI_MAP = { "000000000000000000": "Wiki Name" };
-// Shown inside the event tracker's Advanced layout so the distribution shape is clear.
+// shown inside the event tracker's advanced layout so the distribution shape is clear.
 const PLACEHOLDER_DISTRIBUTION = { channelId: ["universeId"] };
 
-// setTimeout cannot handle delays above 2^31-1 ms.
+// setTimeout can't handle delays above 2^31-1 ms.
 const MAX_INTERVAL_MINUTES = Math.floor((2 ** 31 - 1) / 60000);
 
-// Sections offered by the Export config modal.
+// sections offered by the export config modal.
 const EXPORT_SECTIONS = {
     wikis: { label: "Wikis", description: "Enabled wikis, default wiki and wiki map", keys: ["wikis", "defaultWiki", "wikiMap"] },
     customWikis: { label: "Custom wikis", description: "Presets added or removed with /admin", keys: ["customWikis", "removedWikis"] },
@@ -140,7 +140,7 @@ const EXPORT_SECTIONS = {
     cosmetic: { label: "Cosmetic & contribs", description: "Cosmetic wiki and contribs score emoji", keys: ["cosmeticWiki", "contribsEmoji"] }
 };
 
-// Short explanations for the features checkbox group.
+// short explanations for the features checkbox group.
 const FEATURE_LABELS = {
     inlineText: "Inline text",
     visitTracker: "Visit tracker",
@@ -165,23 +165,23 @@ const FEATURE_DESCRIPTIONS = {
     uploads: "Allow files to be uploaded with /upload"
 };
 
-// Display order, with updateTracker right after visitTracker.
+// display order, with updateTracker right after visitTracker.
 const FEATURE_ORDER = [
     "inlineText", "visitTracker", "updateTracker", "eventTracker",
     "discordEvents", "contributionScores", "deletionWatch", "talkWatch", "uploads"
 ];
 
-// admin itself is always available, so it is not a toggle.
-const TOGGLEABLE_COMMANDS = Object.keys(COMMANDS).filter(name => name !== "setup");
+// admin itself is always available, so it's not a toggle.
+const TOGGLEABLE_COMMANDS = Object.keys(COMMANDS).filter(name => name !== "panel" && name !== "setup");
 
-// Server-locked entries are only listed where they can actually run.
+// server-locked entries are only listed where they can actually run.
 function getAvailableCommands(guildId) {
     return TOGGLEABLE_COMMANDS.filter(name => isCommandAvailableInServer(guildId, name));
 }
 
-// The commands modal lists every available command. /speedrun is included even
+// the commands modal lists every available command. /speedrun is included even
 // while disabled (unchecked), so it can be enabled again; only its separate
-// preset controls are hidden while it is off.
+// preset controls are hidden while it's off.
 function getModalCommands(guildId) {
     return getAvailableCommands(guildId)
         .filter(name => name !== "upload" || getServerFeature(guildId, "uploads"))
@@ -189,13 +189,13 @@ function getModalCommands(guildId) {
 }
 
 function getAvailableFeatures(guildId) {
-    // updateTracker exists even when config.js does not list it.
+    // updateTracker exists even when config.js doesn't list it.
     const names = [...new Set([...FEATURE_ORDER, ...Object.keys(FEATURES)])];
     return names.filter(name => isFeatureAvailableInServer(guildId, name));
 }
 
 function hasAdminAccess(interaction) {
-    // Same rule as the /admin command: Manage Server or the allowlist.
+    // same rule as the /admin command: Manage Server or the allowlist.
     return Boolean(
         interaction.inGuild?.() &&
         (interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild) || isAdminUser(interaction.user.id))
@@ -205,7 +205,7 @@ function hasAdminAccess(interaction) {
 function buildPanel(guild, note = null) {
     const savedProfile = getServerProfile(guild.id);
     const member = guild.members?.me;
-    // Fall back to what Discord already has when the data file lost it.
+    // fall back to what discord already has when the data file lost it.
     const profile = {
         ...savedProfile,
         name: savedProfile.name || member?.nickname || "",
@@ -228,13 +228,13 @@ function buildPanel(guild, note = null) {
 
     const container = new ContainerBuilder();
     container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`## /setup · ${guild.name}`)
+        new TextDisplayBuilder().setContent(`## /panel · ${guild.name}`)
     );
     container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`-# Updated <t:${Math.floor(Date.now() / 1000)}:R>`)
     );
 
-    // Notes (save results, export codes) go right below the heading.
+    // notes (save results, export codes) go right below the heading.
     if (note) {
         container.addTextDisplayComponents(new TextDisplayBuilder().setContent(note));
     }
@@ -245,7 +245,7 @@ function buildPanel(guild, note = null) {
         ));
     }
 
-    // Sections are Components V2 Section components ("type": 9), each with a
+    // sections are components v2 section components ("type": 9), each with a
     // text display and one button accessory.
     const section = (text, button) => new SectionBuilder()
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
@@ -255,7 +255,7 @@ function buildPanel(guild, note = null) {
             .setStyle(button.style)
             .setEmoji(typeof button.emoji === "string" ? { name: button.emoji } : button.emoji));
 
-    // 1. Nickname (+ Profile)
+    // 1. nickname (+ profile)
     container.addSectionComponents(section(
         [
             `**Nickname:** ${profile.name || "*not set*"}`,
@@ -264,7 +264,7 @@ function buildPanel(guild, note = null) {
         { id: "profile", label: "Profile", emoji: "👤", style: ButtonStyle.Secondary }
     ));
 
-    // 2. Wikis (+ Wiki map)
+    // 2. wikis (+ wiki map)
     container.addSectionComponents(section(
         [
             `- **Default wiki:** ${defaultWiki ? catalogue[defaultWiki]?.name : "*channel mapping / global default*"}`,
@@ -274,20 +274,20 @@ function buildPanel(guild, note = null) {
         { id: "wikiconfig", label: "Wiki configuration", emoji: "🗺️", style: ButtonStyle.Secondary }
     ));
 
-    // 3. Commands (+ Commands)
+    // 3. commands (+ commands)
     container.addSectionComponents(section(
         `**Commands:**\n${commandLines || "*none*"}`,
         { id: "commands", label: "Commands", emoji: "⌨️", style: ButtonStyle.Secondary }
     ));
 
-    // 4. Features (+ Customise features)
+    // 4. features (+ customise features)
     container.addSectionComponents(section(
         `**Features:**\n${featureLines || "*none*"}`,
         { id: "features", label: "Customise features", emoji: "🧩", style: ButtonStyle.Secondary }
     ));
 
-    // One select for every configurable feature; picking an option opens its
-    // modal. Entries only appear when the feature/command is enabled here.
+    // one select for every configurable feature; picking an option opens its
+    // modal. entries only appear when the feature/command is enabled here.
     const configOptions = [];
     if (getServerCommandEnabled(guild.id, "speedrun")) {
         configOptions.push({ label: "Speedrun", value: "speedrun", description: "Configure speedrun.com leaderboard settings", emoji: "⏱️" });
@@ -323,7 +323,7 @@ function buildPanel(guild, note = null) {
                 new StringSelectMenuBuilder()
                     .setCustomId(CONFIG_SELECT)
                     .setPlaceholder("More features bundled here...")
-                    .setMinValues(0)
+                    .setMinValues(1)
                     .setMaxValues(1)
                     .setRequired(false)
                     .addOptions(configOptions.slice(0, 25).map(option => ({
@@ -336,7 +336,7 @@ function buildPanel(guild, note = null) {
         );
     }
 
-    // Miscellaneous settings live in their own select.
+    // misc settings live in their own select.
     const miscOptions = [];
 miscOptions.push({ label: "Permissions", value: "permissions", description: "Configure permissions for specific actions", emoji: "🔐" });
 miscOptions.push({ label: "User lookup", value: "userlookup", description: "Configure user profile settings", emoji: "🔎" });
@@ -347,7 +347,7 @@ miscOptions.push({ label: "User lookup", value: "userlookup", description: "Conf
                 new StringSelectMenuBuilder()
                     .setCustomId(MISC_SELECT)
                     .setPlaceholder("Miscellaneous bot settings...")
-                    .setMinValues(0)
+                    .setMinValues(1)
                     .setMaxValues(1)
                     .setRequired(false)
                     .addOptions(miscOptions.slice(0, 25).map(option => ({
@@ -370,8 +370,8 @@ function buildPanelPayload(guild, { ephemeral = true, note = null } = {}) {
     };
 }
 
-// The panel container plus a version line after it.
-// The reset/import/export row always comes last, outside the container.
+// the panel container plus a version line after it.
+// the reset/import/export row always comes last, outside the container.
 function buildUtilityRow() {
     return new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(RESET_ID).setLabel("Reset to config.js").setEmoji("↩️").setStyle(ButtonStyle.Danger),
@@ -392,11 +392,11 @@ function buildPanelComponents(guild, note = null) {
     ];
 }
 
-// Minimal view shown by Export config: heading, the code, and a Back button.
+// minimal view shown by export config: heading, the code, and a back button.
 function buildExportView(guild, code) {
     const container = new ContainerBuilder();
     container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`## /setup · ${guild.name}`)
+        new TextDisplayBuilder().setContent(`## /panel · ${guild.name}`)
     );
     container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`\`\`\`\n${code}\n\`\`\``)
@@ -416,7 +416,7 @@ async function handleAdminCommand(interaction) {
             flags: MessageFlags.Ephemeral
         }).catch(() => { });
     }
-    // Either Manage Server or the ADMIN_USER_IDS allowlist grants access.
+    // either Manage Server or the ADMIN_USER_IDS allowlist grants access.
     const canManage = interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild);
     if (!canManage && !isAdminUser(interaction.user.id)) {
         return interaction.reply({
@@ -479,7 +479,7 @@ function parseLayoutValue(text) {
     try {
         return { value: JSON.parse(normalizeLooseJson(raw)) };
     } catch {
-        // Keep placeholder-style numbers ("000") as text so they can be told
+        // keep placeholder-style numbers ("000") as text so they can be told
         // apart from a real 0, and keep snowflakes exact.
         if (/^0\d+$/.test(raw) || /^\d{15,}$/.test(raw)) return { value: raw };
         const num = Number(raw);
@@ -489,7 +489,7 @@ function parseLayoutValue(text) {
     }
 }
 
-// Parses "key: value," lines (JSON values may span several lines).
+// parses "key: value," lines (json values may span several lines).
 function parseKeyValueLayout(text) {
     const values = {};
     let pendingKey = null;
@@ -539,9 +539,9 @@ function parseKeyValueLayout(text) {
     return { values };
 }
 
-// Layout shown in the Event tracker's Advanced field: saved values first, then
+// layout shown in the event tracker's advanced field: saved values first, then
 // the effective ones, so an empty or never-edited field is still prefilled.
-// Unset values use the placeholder 000 and are ignored when submitted.
+// unset values use the placeholder 000 and are ignored when submitted.
 function formatEventAdvanced(guildId) {
     const saved = getServerConfig(guildId).eventTracker || {};
     const effective = getEventTrackerConfig(guildId);
@@ -565,14 +565,14 @@ function formatWikiMap(map, guildId = null) {
     return Object.entries(map || {})
         .map(([id, value]) => {
             const label = catalogue ? (catalogue[value]?.name || value) : value;
-            // Quote labels with separators so the line stays parseable.
+            // quote labels with separators so the line stays parseable.
             return `${id}: ${/[,"\n]/.test(label) ? `"${label}"` : label}`;
         })
         .join(",\n");
 }
 
-// Quotes bare keys and removes trailing commas outside of strings, so JS-style
-// object literals are accepted as JSON.
+// quotes bare keys and removes trailing commas outside of strings, so js-style
+// object literals are accepted as json.
 function normalizeLooseJson(text) {
     let out = "";
     let inString = false;
@@ -583,7 +583,7 @@ function normalizeLooseJson(text) {
         out += ch;
         if (!/\s/.test(ch)) lastSignificant = ch;
     };
-    // A value end directly followed by a new key means the comma is missing.
+    // a value end directly followed by a new key means the comma is missing.
     const needsComma = () => /[}\]"\dA-Za-z]/.test(lastSignificant);
 
     for (let i = 0; i < text.length; i++) {
@@ -632,7 +632,7 @@ function normalizeLooseJson(text) {
                 i = j - 1;
                 continue;
             }
-            // Not a key: copy the whole token instead of rescanning it.
+            // not a key: copy the whole token instead of rescanning it.
             append(text.slice(i, j));
             i = j - 1;
             continue;
@@ -644,7 +644,7 @@ function normalizeLooseJson(text) {
     return out;
 }
 
-// Quotes bare string values (leaves numbers, booleans, objects and arrays) and
+// quotes bare string values (leaves numbers, booleans, objects and arrays) and
 // restores https:// for URL fields that were shown without it.
 function quoteBareValues(text) {
     return String(text).split(/\r?\n/).map(line => {
@@ -663,7 +663,7 @@ function quoteBareValues(text) {
             value = `"https://${inner}"`;
         } else if (!quoted) {
             if (/^\d{15,}$/.test(value)) {
-                // Snowflake IDs must stay strings; numbers lose precision.
+                // snowflake IDs must stay strings; numbers lose precision.
                 return `${indent}${key}: "${value}"${comma}${tail}`;
             }
             if (/^-?\d+(\.\d+)?$/.test(value) || /^(true|false|null)$/i.test(value)) return line;
@@ -673,11 +673,11 @@ function quoteBareValues(text) {
     }).join("\n");
 }
 
-// Accepts a full JSON object or a bare fragment like
+// accepts a full json object or a bare fragment like
 //   "en": { ... },
 //   "zh": { ... }
-// Indentation, unquoted keys/values and trailing commas do not matter.
-// Appends the closing brackets for a fragment that was pasted without them.
+// indentation, unquoted keys/values and trailing commas don't matter.
+// appends the closing brackets for a fragment that was pasted without them.
 function closeOpenBraces(text) {
     const stack = [];
     let inString = false;
@@ -698,7 +698,7 @@ function closeOpenBraces(text) {
     return text + stack.reverse().map(open => (open === "{" ? "}" : "]")).join("");
 }
 
-// Restores https:// for URL fields that were entered without a scheme.
+// restores https:// for URL fields that were entered without a scheme.
 function restoreUrlSchemes(value) {
     if (Array.isArray(value)) return value.map(restoreUrlSchemes);
     if (!value || typeof value !== "object") return value;
@@ -714,7 +714,7 @@ function restoreUrlSchemes(value) {
     return out;
 }
 
-// Splits braces, brackets and commas onto their own lines (outside strings) so
+// splits braces, brackets and commas onto their own lines (outside strings) so
 // the line-based tolerant passes also work for one-line input.
 function expandForEditing(text) {
     let out = "";
@@ -749,7 +749,7 @@ function parseJsonFragment(raw) {
         const normalized = normalizeLooseJson(quoteBareValues(expandForEditing(source))).replace(/,\s*$/, "");
         const closed = closeOpenBraces(normalized);
         const wrapped = closed.startsWith("{") ? closed : `{${closed}}`;
-        // Normalize again after wrapping so a trailing comma before the closing
+        // normalize again after wrapping so a trailing comma before the closing
         // brace is removed too.
         return normalizeLooseJson(wrapped);
     };
@@ -759,8 +759,8 @@ function parseJsonFragment(raw) {
         if (value && !candidates.includes(value)) candidates.push(value);
     };
 
-    // The unmodified input is tried first, so smart quotes inside string
-    // contents are preserved. Quote normalization is only a fallback.
+    // the unmodified input is tried first, so smart quotes inside string
+    // contents are preserved. quote normalization is only a fallback.
     add(text);
     add(prepare(text));
     const smart = text.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
@@ -797,7 +797,7 @@ function getExportableSections(guildId) {
         .filter(([, section]) => section.keys.some(key => saved[key] !== undefined));
 }
 
-// MediaWiki groups offered in the User lookup configuration modal
+// mediawiki groups offered in the user lookup configuration modal
 // (a checkbox group holds at most 10 options).
 const USER_GROUP_OPTIONS = [
     { value: "bureaucrat", label: "Bureaucrat" },
@@ -812,7 +812,7 @@ const USER_GROUP_OPTIONS = [
     { value: "confirmed", label: "Confirmed" }
 ];
 
-// Discord's checkbox group limit.
+// discord's checkbox group limit.
 const MAX_CHECKBOX_OPTIONS = 10;
 // guildId -> group names fetched from that server's wiki.
 const userGroupOptions = new Map();
@@ -834,7 +834,7 @@ function getUserGroupOptions(guildId) {
     return USER_GROUP_OPTIONS;
 }
 
-// Individual games for the Speedrun configuration modal.
+// individual games for the speedrun configuration modal.
 const SPEEDRUN_GAMES = [
     { value: "sb64", label: "sb64", description: "SUPER BLOX 64 leaderboards" },
     { value: "sr", label: "sr", description: "Superstar Racers leaderboards" },
@@ -857,7 +857,7 @@ function minutesValue(ms) {
     return String(Number.isFinite(value) ? Number(value.toFixed(2)) : 0);
 }
 
-// Accepts a custom emoji mention (<:name:id> / <a:name:id>) or a bare ID.
+// accepts a custom emoji mention (<:name:id> / <a:name:id>) or a bare ID.
 function normalizeEmojiId(value) {
     const text = String(value || "").trim();
     const match = text.match(/^<a?:?([A-Za-z0-9_~]+):(\d+)>$/);
@@ -877,7 +877,7 @@ function entryObject(entry) {
     return entry && typeof entry === "object" ? { ...entry } : { universeId: String(entry) };
 }
 
-// Prefill for one aspect of the tracker entries.
+// prefill for one aspect of the tracker entries.
 function formatTrackerAspect(distribution, aspect) {
     const entries = new Map();
     for (const universes of Object.values(distribution || {})) {
@@ -897,7 +897,7 @@ function formatTrackerAspect(distribution, aspect) {
             entries.set(universeId, Object.keys(out).length === 1 ? universeId : out);
         }
     }
-    // Multiline so the entries are easy to edit.
+    // multiline so the entries are easy to edit.
     return JSON.stringify([...entries.values()], null, 2);
 }
 
@@ -908,7 +908,7 @@ function parseTrackerEntries(raw) {
             const parsed = JSON.parse(normalizeLooseJson(raw));
             input = Array.isArray(parsed) ? parsed : [parsed];
         } catch {
-            // Plain comma separated IDs still work.
+            // plain comma separated IDs still work.
             input = raw.split(/[,\s]+/).filter(Boolean);
         }
     }
@@ -925,7 +925,7 @@ function parseTrackerEntries(raw) {
     return { entries };
 }
 
-// Merges one aspect (visit/update) into each selected channel's entries. Entries
+// merges one aspect (visit/update) into each selected channel's entries. entries
 // left out of the submitted list are disabled for that aspect; the other
 // aspect is never touched.
 function applyTrackerAspect(guildId, selectedIds, entries, aspect) {
@@ -970,7 +970,7 @@ function applyTrackerAspect(guildId, selectedIds, entries, aspect) {
 function checkboxGroup({ id, options }) {
     return new CheckboxGroupBuilder()
         .setCustomId(id)
-        // Every option can be chosen (and none).
+        // every option can be chosen (and none).
         .setMinValues(0)
         .setMaxValues(Math.max(1, options.length))
         .setRequired(false)
@@ -986,15 +986,15 @@ function checkboxGroup({ id, options }) {
         );
 }
 
-function buildModal(type, guild) {
+function buildModal(type, guild, { origin = "component" } = {}) {
     const profile = getServerProfile(guild.id);
     const member = guild.members?.me;
-    // Same fallback as the panel: show what Discord already has.
+    // same fallback as the panel: show what discord already has.
     const nickname = profile.name || member?.nickname || "";
     const enabledWikis = getEnabledWikiKeys(guild.id);
     const catalogue = getServerWikis(guild.id);
     const defaultWiki = getDefaultWikiKey(guild.id);
-    const modal = new ModalBuilder().setCustomId(createModalId(type, guild.id));
+    const modal = new ModalBuilder().setCustomId(createModalId(type, guild.id, origin));
 
     if (type === "profile") {
         modal.setTitle("Server profile").addLabelComponents(
@@ -1068,7 +1068,7 @@ function buildModal(type, guild) {
                 textInput({ id: "talkIntervalMinutes", value: minutesValue(getWatcherInterval(guild.id, "talk")) })
             )
         ];
-        // A select needs at least one option.
+        // a select needs at least one option.
         if (Object.keys(catalogue).length > 0) {
             talkLabels.push(
                 new LabelBuilder().setLabel("Talk pages to watch").setStringSelectMenuComponent(
@@ -1282,7 +1282,7 @@ function buildModal(type, guild) {
     } else if (type === "userlookup") {
         const lookup = getUserLookupConfig(guild.id);
         const options = getUserGroupOptions(guild.id);
-        // Discord allows 10 options per checkbox group and 5 components per
+        // discord allows 10 options per checkbox group and 5 components per
         // modal, so the list continues in extra groups (4 groups max).
         const chunks = [];
         for (let index = 0; index < options.length && chunks.length < 4; index += MAX_CHECKBOX_OPTIONS) {
@@ -1311,7 +1311,7 @@ function buildModal(type, guild) {
                     )
             );
         });
-        // Remember exactly what was shown for this modal instance.
+        // remember exactly what was shown for this modal instance.
         const nonce = String(modal.data?.custom_id || "").split(":").pop();
         if (nonce) {
             if (userGroupSnapshots.size > 200) userGroupSnapshots.delete(userGroupSnapshots.keys().next().value);
@@ -1365,15 +1365,15 @@ async function refreshPanel(interaction, note = null) {
         await interaction.editReply({ components: buildPanelComponents(interaction.guild, note) });
     } catch (error) {
         console.warn("Failed to update the admin panel:", error.rawError ? JSON.stringify(error.rawError) : error.message);
-        // Never leave the user with a generic Discord error.
+        // never leave the user with a generic discord error.
         await interaction.followUp({
-            content: note || "Settings saved, but the panel could not be updated. Run /setup again.",
+            content: note || "Settings saved, but the panel could not be updated. Run /panel again.",
             flags: MessageFlags.Ephemeral
         }).catch(() => { });
     }
 }
 
-// Works both before and after an interaction has been acknowledged.
+// works both before and after an interaction has been acknowledged.
 function replyError(interaction, content) {
     const payload = { content, flags: MessageFlags.Ephemeral };
     return (interaction.deferred || interaction.replied
@@ -1385,7 +1385,7 @@ function replySaveError(interaction) {
     return replyError(interaction, "Could not save your settings. Please try again later.");
 }
 
-// Human-readable names for the permissions checked in the modals.
+// human-readable names for the permissions checked in the modals.
 const PERMISSION_LABELS = {
     [PermissionFlagsBits.CreateEvents]: "Create Events",
     [PermissionFlagsBits.ManageEvents]: "Manage Events",
@@ -1401,14 +1401,14 @@ async function getMissingBotPermissions(interaction, required) {
         me = await interaction.guild.members.fetchMe().catch(() => null);
     }
     const permissions = me?.permissions;
-    // Without a resolvable member, report everything as missing.
+    // without a resolvable member, report everything as missing.
     if (!permissions) return required.map(permission => PERMISSION_LABELS[permission] || String(permission));
     return required
         .filter(permission => !permissions.has(permission))
         .map(permission => PERMISSION_LABELS[permission] || String(permission));
 }
 
-// Reverts the panel to the saved state and explains the missing permissions.
+// reverts the panel to the saved state and explains the missing permissions.
 async function denyAction(interaction, missing, extra = null) {
     await refreshPanel(interaction);
     return replyError(interaction, [
@@ -1422,8 +1422,8 @@ function isPermissionError(error) {
     return error?.code === 50013 || /missing permissions/i.test(String(error?.message || ""));
 }
 
-// Re-registers the server's slash commands and reports a failure instead of
-// only logging it, so the panel never claims commands that Discord has not got.
+// re-registers the server's slash commands and reports a failure instead of
+// only logging it, so the panel never claims commands that discord hasn't got.
 async function syncGuildCommandsOrReport(guild) {
     try {
         await syncGuildCommands(guild);
@@ -1434,12 +1434,12 @@ async function syncGuildCommandsOrReport(guild) {
     }
 }
 
-// --- wiki configuration helpers (shared by the combined modal) ---
+// --- wiki config helpers (shared by the combined modal) ---
 
 function applyWikiMapValue(guildId, value, catalogue = getServerWikis(guildId)) {
     const parsed = parseWikiMap(value);
     if (parsed.error) return { error: parsed.error };
-    // The barebones example is ignored when submitted unchanged.
+    // the barebones example is ignored when submitted unchanged.
     if (JSON.stringify(parsed.map) === JSON.stringify(PLACEHOLDER_WIKI_MAP)) return {};
 
     const resolved = {};
@@ -1458,7 +1458,7 @@ function applyWikiMapValue(guildId, value, catalogue = getServerWikis(guildId)) 
         : { error: "Could not save your settings. Please try again later." };
 }
 
-// Full wiki catalogue as loose JSON, keyed by wiki name, for manual editing.
+// full wiki catalogue as loose json, keyed by wiki name, for manual editing.
 function formatWikiCatalogue(guildId) {
     const catalogue = getServerWikis(guildId);
     const entries = Object.entries(catalogue);
@@ -1468,7 +1468,7 @@ function formatWikiCatalogue(guildId) {
     const usedNames = new Set();
     for (const [key, wiki] of entries) {
         let label = wiki.name || key;
-        // Duplicate names fall back to the internal key, which also resolves.
+        // duplicate names fall back to the internal key, which also resolves.
         if (usedNames.has(label.toLowerCase())) label = key;
         usedNames.add(label.toLowerCase());
 
@@ -1481,7 +1481,7 @@ function formatWikiCatalogue(guildId) {
     return stripOuterBraces(formatLooseJson(out));
 }
 
-// Resolves the API endpoint and article path from a wiki's base URL using
+// resolves the api endpoint and article path from a wiki's base URL using
 // siteinfo (api.php always sits next to index.php).
 async function discoverWikiEndpoints(baseUrl) {
     const root = String(baseUrl || "").trim().replace(/\/+$/, "");
@@ -1515,20 +1515,20 @@ async function discoverWikiEndpoints(baseUrl) {
                 articlePath: `${server}${articlePath}`
             };
         } catch {
-            // Try the next API path.
+            // try the next API path.
         }
     }
     return null;
 }
 
 async function applyNewWikis(guildId, raw, setDefault) {
-    // The editor is prefilled with the whole catalogue and capped by Discord's
+    // the editor is prefilled with the whole catalogue and capped by discord's
     // field length; an unchanged (possibly truncated) value must not be parsed.
     if (raw.trim() === formatWikiCatalogue(guildId).slice(0, 4000).trim()) return {};
 
     const parsedResult = parseJsonFragment(raw);
     if (parsedResult.error) {
-        // Give the submitted text back so it is not lost.
+        // give the submitted text back so it isn't lost.
         const preview = raw.length > 1200 ? `${raw.slice(0, 1200)}...` : raw;
         return { error: `${parsedResult.error}\nYour input:\n\`\`\`\n${preview}\n\`\`\`` };
     }
@@ -1537,7 +1537,7 @@ async function applyNewWikis(guildId, raw, setDefault) {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         return { error: "The JSON must be an object of wikiName: { ... }." };
     }
-    // Drop the example entry when it was submitted unchanged.
+    // drop the example entry when it was submitted unchanged.
     if (JSON.stringify(parsed["example-wiki"]) === JSON.stringify(ADD_WIKI_TEMPLATE["example-wiki"])) {
         delete parsed["example-wiki"];
     }
@@ -1558,11 +1558,11 @@ async function applyNewWikis(guildId, raw, setDefault) {
         if (!wiki || typeof wiki !== "object" || Array.isArray(wiki)) {
             return { error: `\`${rawKey}\` must be an object.` };
         }
-        // The key is the wiki name; a `name` field is optional and wins.
+        // the key is the wiki name; a `name` field is optional and wins.
         const name = typeof wiki.name === "string" && wiki.name.trim() ? wiki.name.trim() : rawKey.trim();
         if (!name) return { error: `\`${rawKey}\` needs a name.` };
 
-        // An existing wiki with the same name is updated, not duplicated.
+        // an existing wiki with the same name is updated, not duplicated.
         const sameName = Object.keys(catalogue)
             .filter(item => String(catalogue[item].name || "").toLowerCase() === name.toLowerCase());
         let targetKey = null;
@@ -1579,7 +1579,7 @@ async function applyNewWikis(guildId, raw, setDefault) {
         }
 
         if (!targetKey) {
-            // New wikis get a key derived from their name; users never type keys.
+            // new wikis get a key derived from their name; users never type keys.
             const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "wiki";
             let candidate = base;
             let index = 2;
@@ -1589,7 +1589,7 @@ async function applyNewWikis(guildId, raw, setDefault) {
             targetKey = candidate;
         }
 
-        // Two wikis cannot share a name.
+        // two wikis can't share a name.
         const nameConflict = Object.keys(catalogue)
             .find(item => item !== targetKey && String(catalogue[item].name || "").toLowerCase() === name.toLowerCase());
         if (nameConflict) {
@@ -1612,7 +1612,7 @@ async function applyNewWikis(guildId, raw, setDefault) {
         } else if (existing?.prefix) {
             prefix = existing.prefix;
         } else {
-            // Must match the inline parser's [A-Za-z][A-Za-z0-9_-]* rule.
+            // must match the inline parser's [A-Za-z][A-Za-z0-9_-]* rule.
             prefix = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "");
             if (!/^[a-z]/.test(prefix)) prefix = `w${prefix || targetKey}`;
         }
@@ -1624,7 +1624,7 @@ async function applyNewWikis(guildId, raw, setDefault) {
 
         if (wiki.default === true && !requestedDefault) requestedDefault = targetKey;
 
-        // Emoji IDs are numeric, so the loose prefill may hand them over as numbers.
+        // emoji IDs are numeric, so the loose prefill may hand them over as numbers.
         const emojiInput = wiki.emoji !== undefined && wiki.emoji !== null ? String(wiki.emoji).trim() : "";
         const emoji = emojiInput || existing?.emoji || "";
 
@@ -1648,7 +1648,7 @@ async function applyNewWikis(guildId, raw, setDefault) {
             return { error: `\`${name}\`: articlePath must be an http(s) URL.` };
         }
 
-        // Untouched entries (the field is prefilled with the whole catalogue)
+        // untouched entries (the field is prefilled with the whole catalogue)
         // are not rewritten as overrides.
         if (existing &&
             existing.name === name &&
@@ -1690,7 +1690,7 @@ async function applyNewWikis(guildId, raw, setDefault) {
     if (setDefault && !requestedDefault && targetKeys.length > 0) requestedDefault = targetKeys[0];
     if (requestedDefault) patch.defaultWiki = requestedDefault;
 
-    // One write, so a failed batch leaves the wiki list unchanged.
+    // one write, so a failed batch leaves the wiki list unchanged.
     if (!setServerOverrides(guildId, patch)) {
         return { error: "Could not save your settings. Please try again later.", changed: false };
     }
@@ -1701,7 +1701,7 @@ function applyRemovedWikis(guildId, rawValue) {
     const input = String(rawValue || "").trim();
     if (!input) return { error: "At least one wiki is required." };
 
-    // Names may contain commas, so a single matching name wins over splitting.
+    // names may contain commas, so a single matching name wins over splitting.
     const keys = resolveWikiKey(guildId, input)
         ? [input]
         : [...new Set(input.split(",").map(key => key.trim()).filter(Boolean))];
@@ -1753,24 +1753,28 @@ function buildResetConfirm() {
 }
 
 async function handleAdminModal(interaction) {
-    if (!hasAdminAccess(interaction)) {
-        return replyError(interaction, "You are not allowed to configure this bot.");
-    }
-
-    // Acknowledge immediately so Discord never shows "Bot didn't respond in time".
-    await interaction.deferUpdate().catch(() => { });
-
     const rawId = interaction.customId.slice(MODAL_PREFIX.length);
     const separator = rawId.lastIndexOf(":");
     const type = separator === -1 ? rawId : rawId.slice(0, separator);
     const nonce = separator === -1 ? null : rawId.slice(separator + 1);
     const issued = nonce ? issuedModals.get(nonce) : null;
 
-    // Reject forms that were not opened here, or were opened in another server.
+    // A modal opened directly by a slash command has no panel message to edit.
+    const fromCommand = issued?.origin === "command";
+
+    if (!fromCommand && !hasAdminAccess(interaction)) {
+        return replyError(interaction, "You are not allowed to configure this bot.");
+    }
+
+    // reject forms that weren't opened here, or were opened in another server.
     if (nonce && (!issued || issued.type !== type || issued.guildId !== String(interaction.guildId || ""))) {
-        return replyError(interaction, "This form is out of date or belongs to another server. Please reopen it from /setup.");
+        return replyError(interaction, "This form is out of date or belongs to another server. Please reopen it from /panel.");
     }
     if (issued) issuedModals.delete(nonce);
+
+    // acknowledge immediately so discord never shows "Bot didn't respond in time".
+    // Command modals reply directly instead (there is no message to update).
+    if (!fromCommand) await interaction.deferUpdate().catch(() => { });
 
     const guildId = interaction.guildId;
     const wasConfigured = isServerConfigured(guildId);
@@ -1799,7 +1803,7 @@ async function handleAdminModal(interaction) {
             if (missing.length > 0) return denyAction(interaction, missing);
         }
 
-        // Restored if Discord still rejects the profile update.
+        // restored if discord still rejects the profile update.
         profileRollback = {
             name: previousProfile.name,
             bio: previousProfile.bio,
@@ -1847,7 +1851,7 @@ async function handleAdminModal(interaction) {
         } else if (talkInterval > MAX_INTERVAL_MINUTES) {
             errorMessage = `The check interval must be at most ${MAX_INTERVAL_MINUTES} minutes.`;
         } else if (talkChannelId) {
-            // Posting to a channel needs a webhook there.
+            // posting to a channel needs a webhook there.
             const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.ManageWebhooks]);
             if (missing.length > 0) return denyAction(interaction, missing);
             saveOk = setServerOverrides(guildId, {
@@ -1913,7 +1917,7 @@ async function handleAdminModal(interaction) {
         } else {
             const savedVisitRole = getServerConfig(guildId).visitPingRoleId || null;
             if (roleId && roleId !== savedVisitRole) {
-                // Pinging a non-mentionable role needs Mention Everyone.
+                // pinging a non-mentionable role needs Mention Everyone.
                 const role = interaction.guild?.roles?.cache?.get?.(roleId);
                 if (!role?.mentionable) {
                     const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.MentionEveryone]);
@@ -1924,7 +1928,7 @@ async function handleAdminModal(interaction) {
             const distribution = applyTrackerAspect(guildId, selectedIds, parsed.entries, "visit");
             saveOk = setServerOverrides(guildId, {
                 visitPingRoleId: roleId,
-                // Channels not selected only stop visit posts, their update
+                // channels not selected only stop visit posts, their update
                 // routes stay untouched.
                 tracker: { frequency, distribution, visitChannels: selectedIds }
             });
@@ -1944,7 +1948,7 @@ async function handleAdminModal(interaction) {
         } else {
             const currentRole = getServerConfig(guildId).trackerRoleId || null;
             if (roleId && roleId !== currentRole) {
-                // Pinging a non-mentionable role needs Mention Everyone.
+                // pinging a non-mentionable role needs Mention Everyone.
                 const role = interaction.guild?.roles?.cache?.get?.(roleId);
                 if (!role?.mentionable) {
                     const missing = await getMissingBotPermissions(interaction, [PermissionFlagsBits.MentionEveryone]);
@@ -2032,7 +2036,7 @@ async function handleAdminModal(interaction) {
                 else patch.roleId = String(advancedRole);
             }
             if (!errorMessage) {
-                // Mirroring events as Discord scheduled events needs these.
+                // mirroring events as discord scheduled events needs these.
                 const willCreate = patch.createDiscordEvents === undefined
                     ? getEventTrackerConfig(guildId).createDiscordEvents === true
                     : patch.createDiscordEvents === true;
@@ -2063,7 +2067,7 @@ async function handleAdminModal(interaction) {
             saveOk = setServerOverrides(guildId, { cosmeticWiki: key });
         }
     } else if (type === "userlookup") {
-        // Validate the selections against the options this modal actually showed.
+        // validate the selections against the options this modal actually showed.
         const shown = userGroupSnapshots.get(nonce)
             || getUserGroupOptions(guildId).map(group => group.value);
         userGroupSnapshots.delete(nonce);
@@ -2076,7 +2080,7 @@ async function handleAdminModal(interaction) {
         const existingHidden = getUserLookupConfig(guildId).hiddenGroups;
         saveOk = setServerOverrides(guildId, {
             excludeImplicitGroups: interaction.fields.getCheckbox("excludeImplicit"),
-            // Keep hidden groups that are not listed right now.
+            // keep hidden groups that aren't listed right now.
             hiddenGroups: [
                 ...existingHidden.filter(group => !shown.includes(group)),
                 ...shown.filter(group => !selected.includes(group))
@@ -2094,7 +2098,7 @@ async function handleAdminModal(interaction) {
             if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
                 errorMessage = "The JSON must be an object of wikiKey: { ... }.";
             } else {
-                // Drop the example entry when it was submitted unchanged.
+                // drop the example entry when it was submitted unchanged.
                 if (JSON.stringify(parsed["example-wiki"]) === JSON.stringify(ADD_WIKI_TEMPLATE["example-wiki"])) {
                     delete parsed["example-wiki"];
                 }
@@ -2103,7 +2107,7 @@ async function handleAdminModal(interaction) {
                     errorMessage = "The example wiki was left unchanged, so nothing was added. Edit the JSON first.";
                 }
 
-                // A "default": true entry, or the checkbox, marks the default wiki.
+                // a "default": true entry, or the checkbox, marks the default wiki.
                 let requestedDefault = entries.find(([, wiki]) => wiki && wiki.default === true)?.[0] || null;
 
                 const catalogue = getServerWikis(guildId);
@@ -2191,7 +2195,7 @@ async function handleAdminModal(interaction) {
         } else {
             const catalogue = getServerWikis(guildId);
             const alreadyRemoved = getRemovedWikiKeys(guildId);
-            // Accept the internal key or the wiki prefix.
+            // accept the internal key or the wiki prefix.
             const resolvedKeys = [...new Set(keys.map(key => resolveWikiKey(guildId, key) || key))];
             const problems = [];
             for (const key of resolvedKeys) {
@@ -2213,7 +2217,7 @@ async function handleAdminModal(interaction) {
         const notes = [];
         const errors = [];
 
-        // Add and remove first, so the map/default can target the final list.
+        // add and remove first, so the map/default can target the final list.
         const addValue = interaction.fields.getTextInputValue("wikiJson").trim();
         if (addValue && addValue !== ADD_WIKI_PREFILL) {
             const result = await applyNewWikis(guildId, addValue, false);
@@ -2240,7 +2244,7 @@ async function handleAdminModal(interaction) {
         }
 
         const mapValue = interaction.fields.getTextInputValue("wikiMap").trim();
-        // Only write when it changed; an emptied field clears the override.
+        // only write when it changed; an emptied field clears the override.
         if (mapValue !== formatWikiMap(getServerWikiMap(guildId), guildId).trim()) {
             const result = applyWikiMapValue(guildId, mapValue, catalogue);
             if (result.error) errors.push(result.error);
@@ -2262,7 +2266,10 @@ async function handleAdminModal(interaction) {
             return replyError(interaction, "Nothing selected has saved settings to export.");
         }
         const code = exportConfig(filtered);
-        return interaction.editReply({ components: [buildExportView(interaction.guild, code)] }).catch(() => { });
+        if (fromCommand) {
+            return interaction.reply({ content: `\`\`\`\n${code}\n\`\`\``, flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        return interaction.editReply({ components: [buildExportView(interaction.guild, code)] }).catch(() => {});
     } else if (type === "defaultwiki") {
         const key = interaction.fields.getStringSelectValues("defaultWiki")[0];
         saveOk = Boolean(key) && setServerOverrides(guildId, { defaultWiki: key });
@@ -2297,7 +2304,7 @@ async function handleAdminModal(interaction) {
                 registrationChanged = true;
                 const count = Object.keys(imported).length;
                 successNote = `Configuration imported (${count} setting${count === 1 ? "" : "s"}).`;
-                // Commands only register when they are enabled in the code.
+                // commands only register when they're enabled in the code.
                 if (imported.commands === undefined) {
                     successNote += " The code had no command settings, so this server's defaults apply.";
                 }
@@ -2332,7 +2339,7 @@ async function handleAdminModal(interaction) {
         } catch (error) {
             console.warn("Failed to apply server profile:", error.message);
             if (type === "profile" && profileRollback && isPermissionError(error)) {
-                // Discord refused the change: restore the previous values.
+                // discord refused the change: restore the previous values.
                 setServerOverrides(guildId, profileRollback);
 
                 const attempted = [];
@@ -2360,7 +2367,7 @@ async function handleAdminModal(interaction) {
         }
     }
 
-    // The result is shown under the panel heading instead of replacing it.
+    // the result is shown under the panel heading instead of replacing it.
     if (type === "profile") {
         return refreshPanel(interaction, note || "✅ Profile updated.");
     }
@@ -2368,9 +2375,9 @@ async function handleAdminModal(interaction) {
     return refreshPanel(interaction, note);
 }
 
-// Returns true when the interaction belonged to the /admin panel.
+// returns true when the interaction belonged to the /admin panel.
 async function handleAdminInteraction(interaction) {
-    if (interaction.isChatInputCommand?.() && interaction.commandName === "setup") {
+    if (interaction.isChatInputCommand?.() && (interaction.commandName === "panel" || interaction.commandName === "setup")) {
         await handleAdminCommand(interaction);
         return true;
     }
@@ -2386,7 +2393,7 @@ async function handleAdminInteraction(interaction) {
             return true;
         }
         const type = interaction.customId.slice(EDIT_PREFIX.length);
-        // Refresh the group list in the background; the modal opens with the
+        // refresh the group list in the background; the modal opens with the
         // cached or fallback options so it never misses the response deadline.
         if (type === "userlookup") loadUserGroups(interaction.guildId).catch(() => {});
         const modal = buildModal(type, interaction.guild);
@@ -2419,7 +2426,7 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId === RESET_ID) {
         if (!hasAdminAccess(interaction)) return true;
-        // Keep the panel, then ask for confirmation in an ephemeral follow-up.
+        // keep the panel, then ask for confirmation in an ephemeral follow-up.
         await interaction.deferUpdate().catch(() => { });
         return interaction.followUp({
             components: [buildResetConfirm()],
@@ -2434,7 +2441,7 @@ async function handleAdminInteraction(interaction) {
 
     if (interaction.isButton?.() && interaction.customId === `${RESET_ID}:confirm`) {
         if (!hasAdminAccess(interaction)) return true;
-        // Acknowledge this interaction before the remote calls.
+        // acknowledge this interaction before the remote calls.
         await interaction.deferUpdate().catch(() => { });
         if (!resetServerOverrides(interaction.guildId)) {
             return interaction.followUp({ content: "Could not save your settings. Please try again later.", flags: MessageFlags.Ephemeral }).then(() => true).catch(() => true);
@@ -2448,7 +2455,7 @@ async function handleAdminInteraction(interaction) {
             console.warn("Failed to apply server profile:", error.message);
             notes.push(`Could not apply the default profile: ${error.message}`);
         }
-        // Replace the confirmation with the panel built from the reset values.
+        // replace the confirmation with the panel built from the reset values.
         return interaction.editReply(buildPanelPayload(interaction.guild, { note: notes.join(" ") })).then(() => true).catch(() => true);
     }
 
@@ -2456,11 +2463,11 @@ async function handleAdminInteraction(interaction) {
         if (!hasAdminAccess(interaction)) return true;
         const type = interaction.values[0];
         if (!type) {
-            // Nothing selected: still acknowledge so Discord does not time out.
+            // nothing selected: still acknowledge so discord doesn't time out.
             await interaction.deferUpdate().catch(() => {});
             return true;
         }
-        // The group list comes from the wiki, but a cold lookup must never delay
+        // the group list comes from the wiki, but a cold lookup must never delay
         // the modal: fall back to cached/default options after a short wait.
         if (type === "userlookup") {
             await Promise.race([

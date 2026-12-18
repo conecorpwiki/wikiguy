@@ -39,7 +39,7 @@ function saveState() {
     const tempPath = `${statePath}.tmp`;
     try {
         fs.writeFileSync(tempPath, `${JSON.stringify(state, null, 2)}\n`);
-        // Rename only after the write succeeded, so a failure keeps the last snapshot.
+        // rename only after the write succeeded, so a failure keeps the last snapshot.
         fs.renameSync(tempPath, statePath);
     } catch (error) {
         try {
@@ -64,14 +64,14 @@ function retryDelayMs(response, attempt) {
     return Math.min(30_000, 500 * (2 ** (attempt - 1))) + Math.floor(Math.random() * 250);
 }
 
-// Roblox does not expose a client-side rate limiter, so retry 429/5xx with
+// roblox doesn't expose a client-side rate limiter, so retry 429/5xx with
 // backoff (honouring Retry-After) instead of spamming the endpoint every poll.
 async function fetchWithRetry(url, label = url) {
     const attempts = Math.max(1, Math.min(5, Number(getEventTrackerConfig().fetchRetryAttempts) || 3));
     for (let attempt = 1; attempt <= attempts; attempt++) {
         let response;
         try {
-            // Bound each attempt, including the body read.
+            // bound each attempt, including the body read.
             response = await fetch(url, { signal: AbortSignal.timeout(15000) });
         } catch (error) {
             if (attempt === attempts) throw error;
@@ -115,7 +115,7 @@ async function fetchScheduledEventsCached(guild) {
     return events;
 }
 
-// Distribution entries can be a plain universe ID string or an object with an
+// distribution entries can be a plain universe id string or an object with an
 // optional `ping: false` to suppress role pings for that universe.
 function normalizeGame(channelId, entry) {
     const isObject = entry && typeof entry === "object";
@@ -186,7 +186,7 @@ function getEndsBefore() {
         return getEventTrackerConfig().endsBefore;
     }
     const days = Number(getEventTrackerConfig().lookaheadDays);
-    // Bounded so an extreme value cannot produce an invalid date.
+    // bounded so an extreme value can't produce an invalid date.
     const lookahead = Number.isFinite(days) && days > 0 ? Math.min(days, 36500) : 365;
     return new Date(Date.now() + lookahead * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
@@ -208,10 +208,10 @@ function isConfigured() {
     return getGames().length > 0;
 }
 
-// The public v2 endpoint is cursor-paginated (`limit` + `cursor`) and returns
+// the public v2 endpoint is cursor-paginated (`limit` + `cursor`) and returns
 // past events too, so follow cursors up to a safe cap and de-duplicate by id.
 async function fetchEvents(universeId) {
-    // Only request events that could still matter; without endsAfter the API
+    // only request events that could still matter; without endsAfter the API
     // returns the universe's entire history and burns through pages/rate limit.
     const params = new URLSearchParams({
         endsBefore: getEndsBefore(),
@@ -245,8 +245,8 @@ async function fetchEvents(universeId) {
 }
 
 // create.roblox.com/store/asset/{mediaId} is client-rendered and exposes no
-// static image URL. The same media ID works with the cookie-free thumbnails
-// API, which returns a direct rbxcdn image URL for that asset.
+// static image URL. the same media id works with the cookie-free thumbnails
+// API, which returns a direct rbxcdn image url for that asset.
 async function getEventImageUrl(mediaId) {
     if (!mediaId) return null;
     const key = String(mediaId);
@@ -272,7 +272,7 @@ async function getEventImageUrl(mediaId) {
 }
 
 // rbxcdn answers HEAD requests with 404, so an external thumbnail URL can be
-// rejected by Discord's image proxy. Downloading the PNG and attaching it
+// rejected by discord's image proxy. downloading the PNG and attaching it
 // guarantees the thumbnail renders; fall back to the raw URL if that fails.
 async function downloadImage(url, label) {
     if (imageBufferCache.has(url)) return imageBufferCache.get(url);
@@ -300,7 +300,7 @@ async function getEventImage(mediaId) {
     return downloadImage(url, `event thumbnail ${mediaId}`);
 }
 
-// Events without a custom thumbnail (`thumbnails: null`) still get an image:
+// events without a custom thumbnail (`thumbnails: null`) still get an image:
 // use the experience icon for the event's universe as a fallback.
 async function getUniverseIconImage(universeId) {
     const key = `icon:${universeId}`;
@@ -352,7 +352,7 @@ function truncate(value, max) {
     return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-// Discord markdown needs a `>` on every line of a blockquote, so a description
+// discord markdown needs a `>` on every line of a blockquote, so a description
 // like "this\nand this" renders as two quoted lines instead of one.
 function quoteLines(value) {
     return String(value ?? "")
@@ -367,7 +367,7 @@ function shouldAnnounce(event, endUtc) {
     return endMs + getPastEventGraceDays() * 24 * 60 * 60 * 1000 >= Date.now();
 }
 
-// An event is "started" once its start time has passed but it has not ended.
+// an event is "started" once its start time has passed but it hasn't ended.
 function isEventLive(startUtc, endUtc, now) {
     const start = new Date(startUtc).getTime();
     const end = new Date(endUtc).getTime();
@@ -377,7 +377,7 @@ function isEventLive(startUtc, endUtc, now) {
 function getScheduledEventOptions(event) {
     const { startUtc, endUtc } = getEventTime(event);
     const start = new Date(startUtc);
-    // External events require an end time; fall back to a two-hour event.
+    // external events require an end time; fall back to a two-hour event.
     const fallbackEnd = new Date(start.getTime() + 2 * 60 * 60 * 1000);
     const requestedEnd = endUtc ? new Date(endUtc) : fallbackEnd;
     const end = Number.isFinite(requestedEnd.getTime()) && requestedEnd > start
@@ -401,8 +401,8 @@ function getScheduledEventOptions(event) {
     };
 }
 
-// Only upcoming or still-running Roblox events can have a Discord scheduled
-// event; Discord rejects a start time that is already in the past.
+// only upcoming or still-running roblox events can have a discord scheduled
+// event; discord rejects a start time that's already in the past.
 function needsScheduledEvent(event, now) {
     const { startUtc, endUtc } = getEventTime(event);
     const start = new Date(startUtc).getTime();
@@ -420,8 +420,8 @@ function scheduledEventNeedsUpdate(discordEvent, options) {
         (discordEvent.entityMetadata?.location || "") !== options.entityMetadata.location;
 }
 
-// One mapping per guild, so the same Roblox event can be mirrored in several
-// servers. Older state files used a single flat map, which is adopted here.
+// one mapping per guild, so the same roblox event can be mirrored in several
+// servers. older state files used a single flat map, which is adopted here.
 function getGuildEventMap(record, guildId) {
     if (!record.discordEvents || typeof record.discordEvents !== "object") {
         record.discordEvents = {};
@@ -436,9 +436,9 @@ function getGuildEventMap(record, guildId) {
     return record.discordEvents[guildId];
 }
 
-// Runs on every poll, including the first one. A Discord event is matched by
-// its persisted ID first and by its Roblox event link second, so a lost state
-// file or a reschedule can never produce a duplicate. Only mismatched details
+// runs on every poll, including the first one. a discord event is matched by
+// its persisted id first and by its roblox event link second, so a lost state
+// file or a reschedule can never produce a duplicate. only mismatched details
 // are edited; unchanged events are left alone.
 async function reconcileDiscordEvents(guild, events, mapping) {
     let existing;
@@ -467,14 +467,14 @@ async function reconcileDiscordEvents(guild, events, mapping) {
         const discordEvent = mapped || byLocation.get(location);
 
         if (!discordEvent) {
-            // Cannot recreate an event whose start time has already passed.
+            // can't recreate an event whose start time has already passed.
             if (options.scheduledStartTime.getTime() <= now) continue;
             try {
                 const created = await guild.scheduledEvents.create(options);
                 mapping[event.id] = created.id;
                 byId.set(created.id, created);
                 byLocation.set(location, created);
-                // Keep the cached collection in sync so the next check reuses it.
+                // keep the cached collection in sync so the next check reuses it.
                 scheduledEventsCache.delete(guild.id);
                 console.log(`Created Discord scheduled event ${created.id} for Roblox event ${event.id}`);
             } catch (error) {
@@ -483,10 +483,10 @@ async function reconcileDiscordEvents(guild, events, mapping) {
             continue;
         }
 
-        // Adopt an existing event when the state file lost its mapping.
+        // adopt an existing event when the state file lost its mapping.
         if (mapping[event.id] !== discordEvent.id) mapping[event.id] = discordEvent.id;
-        // Discord won't let us edit events that already started or ended, with
-        // one exception: an active event whose Roblox time moved into the
+        // discord won't let us edit events that already started or ended, with
+        // one exception: an active event whose roblox time moved into the
         // future can have its scheduled time corrected.
         if (typeof discordEvent.isScheduled === "function" && !discordEvent.isScheduled()) {
             const movedToFuture = options.scheduledStartTime.getTime() > Date.now();
@@ -519,7 +519,7 @@ function buildEventComponents(event, status, imageUrl, pingRoleId) {
     const start = toUnixSeconds(startUtc);
     const end = toUnixSeconds(endUtc);
 
-    // Role ping + status stays on its own line above the container, with the
+    // role ping + status stays on its own line above the container, with the
     // status text immediately to the right of the mention.
     const pingMention = pingRoleId ? `<@&${pingRoleId}> ` : "";
     const statusLine = `-# ${pingMention}**${status}** · ${getEventCategory(event)}`;
@@ -530,7 +530,7 @@ function buildEventComponents(event, status, imageUrl, pingRoleId) {
         description ? quoteLines(truncate(description, 2500)) : ""
     ].filter(Boolean);
 
-    // Components v2 allows 4,000 characters of text across the whole message.
+    // components v2 allows 4,000 characters of text across the whole message.
     const content = truncate(lines.join("\n"), Math.max(1, 3950 - statusLine.length));
 
     const components = [new TextDisplayBuilder().setContent(statusLine)];
@@ -574,14 +574,14 @@ async function checkEventTracker(client, game, extraGames = []) {
                     warnedChannels.add(channelId);
                     console.warn(`Event tracker: cannot access channel ${channelId} (${error.message}); continuing without announcements.`);
                 }
-                // Calendar reconciliation and other destinations do not need
+                // calendar reconciliation and other destinations don't need
                 // this channel, so keep going.
                 channel = null;
             }
         }
 
         if (channel) {
-            // A route saved in another server cannot steer this channel's feed.
+            // a route saved in another server can't steer this channel's feed.
             const route = getTrackerRoutes().get(channelId);
             if (route?.ownerGuildId && route.ownerGuildId !== String(channel.guildId)) {
                 if (!warnedChannels.has(`owner:${channelId}`)) {
@@ -592,7 +592,7 @@ async function checkEventTracker(client, game, extraGames = []) {
             }
         }
 
-        // Mirror scheduled events in every server where they are enabled, not
+        // mirror scheduled events in every server where they're enabled, not
         // just the server holding the announcement channel.
         const enabledGuilds = [];
         try {
@@ -635,7 +635,7 @@ async function checkEventTracker(client, game, extraGames = []) {
                 startedAnnounced: isLive
             };
 
-            // First look at a universe (or a fresh state file) is a baseline:
+            // first look at a universe (or a fresh state file) is a baseline:
             // historical events are recorded silently, not announced.
             if (seedBaseline) continue;
 
@@ -659,16 +659,16 @@ async function checkEventTracker(client, game, extraGames = []) {
         record.seeded = true;
         state[universeId] = record;
 
-        // Reconcile on every poll (including launch/baseline), in every enabled
+        // reconcile on every poll (including launch/baseline), in every enabled
         // server, so an announced event with no calendar entry gets one.
         for (const guild of enabledGuilds) {
             await reconcileDiscordEvents(guild, events, getGuildEventMap(record, guild.id));
         }
-        // Persist before sending: if a send fails, the next poll must not ping
+        // persist before sending: if a send fails, the next poll must not ping
         // the role a second time for the same event or duplicate its calendar entry.
         saveState();
 
-        // Announce to every destination channel, not just the first one.
+        // announce to every destination channel, not just the first one.
         const destinations = channel ? [channel] : [];
         for (const extra of extraGames) {
             let extraChannel = channelCache.get(extra.channelId);
@@ -688,7 +688,7 @@ async function checkEventTracker(client, game, extraGames = []) {
 
         for (const { event, status, mediaId } of announcements) {
             let image = mediaId ? await getEventImage(mediaId) : null;
-            // Many events have no custom thumbnail: fall back to the game icon.
+            // many events have no custom thumbnail: fall back to the game icon.
             if (!image?.buffer) {
                 const icon = await getUniverseIconImage(universeId);
                 if (icon?.buffer) image = icon;
@@ -731,14 +731,14 @@ function startEventTracker(client) {
     client.once("ready", () => {
         loadState();
 
-        // Stagger universes instead of firing them all at the same instant,
+        // stagger universes instead of firing them all at the same instant,
         // and never start a new cycle while retries from the last one are pending.
         const runCycle = async () => {
             if (cycleInProgress) return;
             cycleInProgress = true;
             try {
-                // Nothing to poll for unless a destination server enabled the
-                // event tracker or Discord scheduled events.
+                // nothing to poll for unless a destination server enabled the
+                // event tracker or discord scheduled events.
                 const trackerGuilds = [
                     getTrackerConfig().guildId,
                     UPLOAD?.guildId,
@@ -749,7 +749,7 @@ function startEventTracker(client) {
                 );
                 if (!anyEnabled) return;
 
-                // One check per universe, delivered to every destination channel.
+                // one check per universe, delivered to every destination channel.
                 const groups = new Map();
                 for (const game of getGames()) {
                     if (!groups.has(game.universeId)) groups.set(game.universeId, []);
@@ -769,7 +769,7 @@ function startEventTracker(client) {
             }
         };
 
-        // Reschedules itself so /admin interval changes apply without a restart.
+        // reschedules itself so /admin interval changes apply without a restart.
         const loop = async () => {
             await runCycle();
             const delay = Math.min(2 ** 31 - 1, Math.max(60 * 1000, Number(getIntervalMs()) || 5 * 60 * 1000));

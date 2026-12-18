@@ -11,20 +11,20 @@ const {
     TextDisplayBuilder
 } = require("discord.js");
 
-// File replies must never ping or notify anyone, including the user who
+// file replies must never ping or notify anyone, including the user who
 // triggered them. `parse: []` disables user/role/everyone mentions in the
 // reply content (including component text such as the file button label),
 // while `repliedUser: false` disables the implicit reply ping.
 const NO_MENTIONS = { parse: [], repliedUser: false };
 
 /**
- * Builds a container that shows a file (a media gallery item for
+ * builds a container that shows a file (a media gallery item for
  * images/videos, a file component for other files) plus an action-row
  * button linking to the file page.
- * @param {string} url - The direct file URL.
- * @param {string} mime - The MIME type of the file.
- * @param {string} title - The MediaWiki page title (e.g. "File:foo.png").
- * @param {object} wikiConfig - The wiki configuration.
+ * @param {string} url - the direct file url.
+ * @param {string} mime - the MIME type of the file.
+ * @param {string} title - the mediawiki page title (e.g. "File:foo.png").
+ * @param {object} wikiConfig - the wiki configuration.
  * @returns {ContainerBuilder}
  */
 function buildFileContainer(url, mime, title, wikiConfig) {
@@ -43,7 +43,7 @@ function buildFileContainer(url, mime, title, wikiConfig) {
         );
     }
 
-    // Action Row with Button
+    // action row with button
     const parts = title.split(':').map(s => encodeURIComponent(s.replace(/ /g, "_")));
     const pageUrl = `${wikiConfig.articlePath}${parts.join(':')}`;
 
@@ -67,13 +67,13 @@ function buildFileContainer(url, mime, title, wikiConfig) {
 }
 
 /**
- * Handles the /wiki file command.
- * @param {object} wikiConfig - The wiki configuration object.
- * @param {string} fileName - The name of the file to fetch.
- * @param {object} interaction - The Discord interaction object.
+ * handles the /wiki file command.
+ * @param {object} wikiConfig - the wiki configuration object.
+ * @param {string} fileName - the name of the file to fetch.
+ * @param {object} interaction - the discord interaction object.
  */
 async function handleFileRequest(wikiConfig, fileName, interaction) {
-    // Ensure fileName starts with "File:" (namespace 6)
+    // ensure fileName starts with "File:" (namespace 6)
     let searchTitle = fileName;
     if (!searchTitle.toLowerCase().startsWith("file:")) {
         searchTitle = "File:" + fileName;
@@ -134,12 +134,12 @@ async function handleFileRequest(wikiConfig, fileName, interaction) {
             mediaGallery.addItems(new MediaGalleryItemBuilder().setURL(url));
             container.addMediaGalleryComponents(mediaGallery);
         } else {
-            // Audio or non-media
+            // audio or non-media
             const fileComp = new FileBuilder().setURL(url);
             container.addFileComponents(fileComp);
         }
 
-        // Action Row with Button
+        // action row with button
         const parts = title.split(':').map(s => encodeURIComponent(s.replace(/ /g, "_")));
         const pageUrl = `${wikiConfig.articlePath}${parts.join(':')}`;
 

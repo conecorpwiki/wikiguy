@@ -8,6 +8,7 @@ const {
     isServerConfigured
 } = require("../functions/serverConfig.js");
 const { uploadCommand } = require("./uploadfile.js");
+const { hasContributionScores } = require("../functions/contribs.js");
 const {
     SB64_CATEGORIES,
     SB64_CHARACTER_CHOICES,
@@ -56,26 +57,26 @@ const allCommands = [
             {
                 name: 'sb64',
                 description: 'SUPER BLOX 64\'s speedrun leaderboard',
-                type: 1, // SUB_COMMAND
+                type: 1, // subcommand
                 options: [
                     {
                         name: 'category',
                         description: 'The category to view',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: true,
                         choices: SB64_CATEGORIES
                     },
                     {
                         name: 'character',
                         description: 'Filter by character',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: false,
                         choices: SB64_CHARACTER_CHOICES
                     },
                     {
                         name: 'glitches',
                         description: 'Filter by glitch category',
-                        type: 5, // BOOLEAN
+                        type: 5, // boolean
                         required: false
                     },
                     ephemeralOption
@@ -84,33 +85,33 @@ const allCommands = [
             {
                 name: 'sr',
                 description: 'Superstar Racers\' speedrun leaderboard',
-                type: 1, // SUB_COMMAND
+                type: 1, // subcommand
                 options: [
                     {
                         name: 'filter',
                         description: 'The filter to apply',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: true,
                         choices: SR_FILTER_CHOICES
                     },
                     {
                         name: 'version',
                         description: 'The version to view',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: true,
                         choices: SR_VERSION_CHOICES
                     },
                     {
                         name: 'level',
                         description: 'The level to view (only works with Individual map filter)',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: false,
                         choices: SR_LEVELS
                     },
                     {
                         name: 'events',
                         description: 'Filter by events',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: false,
                         choices: SR_EVENTS_CHOICES
                     },
@@ -120,12 +121,12 @@ const allCommands = [
             {
                 name: 'abj',
                 description: 'A Block\'s Journey\'s speedrun leaderboard',
-                type: 1, // SUB_COMMAND
+                type: 1, // subcommand
                 options: [
                     {
                         name: 'category',
                         description: 'The category to view',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: true,
                         choices: ABJ_CATEGORIES
                     },
@@ -135,19 +136,19 @@ const allCommands = [
             {
                 name: 'utg',
                 description: 'untitled tag game\'s speedrun leaderboard',
-                type: 1, // SUB_COMMAND
+                type: 1, // subcommand
                 options: [
                     {
                         name: 'category',
                         description: 'The category to view',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: true,
                         choices: UTG_CATEGORIES
                     },
                     {
                         name: 'subcategory',
                         description: 'The subcategory to view (if applicable)',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: false,
                         choices: UTG_FIRST_TO_THE_TOKEN_SUBCATEGORIES
                     },
@@ -157,12 +158,12 @@ const allCommands = [
             {
                 name: 'ufg',
                 description: 'untitled farming game\'s speedrun leaderboard',
-                type: 1, // SUB_COMMAND
+                type: 1, // subcommand
                 options: [
                     {
                         name: 'category',
                         description: 'The category to view',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: true,
                         choices: UFG_CATEGORIES
                     },
@@ -181,7 +182,7 @@ const allCommands = [
             {
                 name: 'category',
                 description: 'The time period to view contribution scores for',
-                type: 3, // STRING
+                type: 3, // string
                 required: false,
                 choices: [
                     { name: 'Last 7 days', value: '7' },
@@ -203,6 +204,20 @@ const allCommands = [
         ]
     },
     {
+        name: 'game',
+        description: 'View details about a Roblox game',
+        integrationTypes: [0, 1],
+        contexts: [0, 1, 2],
+        options: [
+            {
+                name: 'game',
+                description: 'A Roblox game link or place ID',
+                type: 3, // string
+                required: true
+            }
+        ]
+    },
+    {
         name: 'parse',
         description: 'Search for a page or file on a wiki',
         integrationTypes: [0, 1],
@@ -211,20 +226,20 @@ const allCommands = [
             {
                 name: 'page',
                 description: 'Search for a wiki page',
-                type: 1, // SUB_COMMAND
+                type: 1, // subcommand
                 options: [
                     wikiOption(true),
                     {
                         name: 'page',
                         description: 'The page to search for',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: true,
                         autocomplete: true
                     },
                     {
                         name: 'section',
                         description: 'An optional section to search for',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: false,
                         autocomplete: true
                     },
@@ -234,13 +249,13 @@ const allCommands = [
             {
                 name: 'file',
                 description: 'Search for a wiki file',
-                type: 1, // SUB_COMMAND
+                type: 1, // subcommand
                 options: [
                     wikiOption(true),
                     {
                         name: 'file',
                         description: 'The file to search for',
-                        type: 3, // STRING
+                        type: 3, // string
                         required: true,
                         autocomplete: true
                     },
@@ -270,14 +285,14 @@ const allCommands = [
             {
                 name: 'category',
                 description: 'Random page from a category',
-                type: 3, // STRING
+                type: 3, // string
                 required: false,
                 autocomplete: true
             },
             {
                 name: 'redirect',
                 description: 'Only random redirect pages',
-                type: 5, // BOOLEAN
+                type: 5, // boolean
                 required: false
             },
             {
@@ -290,16 +305,30 @@ const allCommands = [
         ]
     },
     {
-        name: 'setup',
-        description: 'Configure the bot for this server',
+        name: 'panel',
+        description: 'Configure & setup the bot for this server in an admin panel',
         integrationTypes: [0],
         contexts: [0],
-        // Visible to everyone; the handler checks MANAGE_SERVER + the allowlist.
+        // visible to everyone; the handler checks MANAGE_SERVER + the allowlist.
         options: []
+    },
+    {
+        name: 'config',
+        description: 'Configuration utilities',
+        integrationTypes: [0, 1],
+        contexts: [0, 1, 2],
+        options: [
+            {
+                name: 'export',
+                description: 'Export this server configuration as a code',
+                type: 1, // SUB_COMMAND
+                options: []
+            }
+        ]
     }
 ];
 
-// Commands that are registered in a single server instead of globally.
+// commands that are registered in a single server instead of globally.
 const cosmeticCommand = {
     name: 'cosmetic',
     description: 'View untitled tag game cosmetics',
@@ -309,7 +338,7 @@ const cosmeticCommand = {
         {
             name: 'outfit',
             description: 'View an outfit',
-            type: 1, // SUB_COMMAND
+            type: 1, // subcommand
             options: [
                 { name: 'name', description: 'The outfit to view', type: 3, required: true, autocomplete: true },
                 {
@@ -325,30 +354,46 @@ const cosmeticCommand = {
     ]
 };
 
-// All commands stay in the list: config.js only sets the default, and each
+// all commands stay in the list: config.js only sets the default, and each
 // server decides with /admin what it registers.
 const commands = allCommands;
 
-// Slash command descriptions, reused by the /admin commands checkbox group.
+// slash command descriptions, reused by the /admin commands checkbox group.
 const COMMAND_DESCRIPTIONS = Object.fromEntries(
     [...allCommands, cosmeticCommand, uploadCommand].map(command => [command.name, command.description])
 );
 
-// --- PER-SERVER REGISTRATION ---
-// Commands are registered per server, so a command that is disabled for a
-// server simply does not exist there. DMs get their own global registration.
+// --- per-server registration ---
+// commands are registered per server, so a command that's disabled for a
+// server simply doesn't exist there. dms get their own global registration.
 
-function getWikiChoicesFor(guildId) {
+function getWikiChoicesFor(guildId, commandName = null) {
     const catalogue = getServerWikis(guildId);
-    return getEnabledWikiKeys(guildId).map(key => ({ name: catalogue[key].name, value: key }));
+    return getEnabledWikiKeys(guildId)
+        // /contribs only offers wikis that have the ContributionScores extension.
+        .filter(key => commandName !== "contribs" || contribsSupport.get(catalogue[key]?.apiEndpoint) !== false)
+        .map(key => ({ name: catalogue[key].name, value: key }));
+}
+
+// apiEndpoint -> whether the wiki has the ContributionScores extension.
+const contribsSupport = new Map();
+
+// Fills the cache for one server before its commands are registered.
+async function refreshContribsSupport(guildId) {
+    const catalogue = getServerWikis(guildId);
+    await Promise.all(getEnabledWikiKeys(guildId).map(async key => {
+        const wiki = catalogue[key];
+        if (!wiki?.apiEndpoint) return;
+        contribsSupport.set(wiki.apiEndpoint, await hasContributionScores(wiki));
+    }));
 }
 
 function isSpeedrunSubcommandEnabled(guildId, subcommand) {
     return isSpeedrunGameEnabled(guildId, subcommand);
 }
 
-// Keeps only the wiki choices this server enabled; hides the option when the
-// server has a single wiki (that wiki is used automatically). Commands with
+// keeps only the wiki choices this server enabled; hides the option when the
+// server has a single wiki (that wiki is used automatically). commands with
 // autocomplete show every wiki name as the user types.
 function applyWikiChoices(options, wikiChoices, useAutocomplete = true, keepWhenSingle = false) {
     return (options || [])
@@ -370,7 +415,7 @@ function applyWikiChoices(options, wikiChoices, useAutocomplete = true, keepWhen
         });
 }
 
-// DM replies are already private, so the ephemeral option is dropped there.
+// dm replies are already private, so the ephemeral option is dropped there.
 function stripEphemeral(options) {
     return (options || [])
         .filter(option => option.name !== 'ephemeral')
@@ -382,21 +427,20 @@ function stripEphemeral(options) {
 function scopeCommand(command, dm) {
     return {
         ...command,
-        // Private channels need user installation; guild registration stays guild-only.
+        // private channels need user installation; guild registration stays guild-only.
         integrationTypes: dm ? [0, 1] : [0],
         contexts: dm ? [1, 2] : [0]
     };
 }
 
 function buildGuildCommands(guildId) {
-    // A server that has not been set up yet only gets the setup commands.
+    // a server that hasn't been set up yet only gets the setup commands.
     if (!isServerConfigured(guildId)) {
         return commands
-            .filter(command => command.name === "setup")
+            .filter(command => command.name === "panel" || command.name === "setup")
             .map(command => scopeCommand(structuredClone(command), false));
     }
 
-    const wikiChoices = getWikiChoicesFor(guildId);
     const list = [];
 
     for (const base of commands) {
@@ -404,10 +448,10 @@ function buildGuildCommands(guildId) {
         // /contribs only exists while contribution scores are enabled.
         if (base.name === 'contribs' && !getServerFeature(guildId, 'contributionScores')) continue;
         const command = structuredClone(base);
-        command.options = applyWikiChoices(command.options, wikiChoices, command.name !== 'random');
+        command.options = applyWikiChoices(command.options, getWikiChoicesFor(guildId, base.name), command.name !== 'random');
         if (command.name === 'speedrun') {
             command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(guildId, option.name));
-            // Discord rejects a command with no options left.
+            // discord rejects a command with no options left.
             if (command.options.length === 0) continue;
         }
         list.push(scopeCommand(command, false));
@@ -423,7 +467,7 @@ function buildGuildCommands(guildId) {
     return list;
 }
 
-// DMs use a url option instead of the wiki key option.
+// dms use a url option instead of the wiki key option.
 function toUrlOptions(options) {
     return (options || []).map(option => {
         if (option.name === 'wiki') {
@@ -442,20 +486,20 @@ function toUrlOptions(options) {
     });
 }
 
-// DM/private-channel copies of the commands. Server-only commands stay out.
-// They are not filtered by the global COMMANDS defaults: there is no server
-// configuration to decide for a DM, and every command stays available.
+// dm/private-channel copies of the commands. server-only commands stay out.
+// they're not filtered by the global COMMANDS defaults: there's no server
+// configuration to decide for a dm, and every command stays available.
 function buildDmCommands() {
     const wikiChoices = Object.entries(WIKIS).map(([key, wiki]) => ({ name: wiki.name, value: key }));
     const list = [];
 
     for (const base of commands) {
-        if (base.name === 'setup') continue;
+        if (base.name === 'panel' || base.name === 'setup') continue;
         if (base.name === 'contribs' && !getServerFeature(null, 'contributionScores')) continue;
         const command = structuredClone(base);
-        // Keep the wiki option even with a single wiki, and drop ephemeral.
+        // keep the wiki option even with a single wiki, and drop ephemeral.
         command.options = stripEphemeral(applyWikiChoices(command.options, wikiChoices, base.name !== 'random', true));
-        // DMs take the wiki as a URL instead of a preset key.
+        // dms take the wiki as a URL instead of a preset key.
         command.options = toUrlOptions(command.options);
         if (command.name === 'speedrun') {
             command.options = command.options.filter(option => isSpeedrunSubcommandEnabled(null, option.name));
@@ -469,6 +513,8 @@ function buildDmCommands() {
 
 async function syncGuildCommands(guild) {
     if (!guild?.commands?.set) return null;
+    // Know which wikis support contribution scores before building the choices.
+    await refreshContribsSupport(guild.id);
     return guild.commands.set(buildGuildCommands(guild.id));
 }
 

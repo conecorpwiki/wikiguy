@@ -1,10 +1,10 @@
 const fs = require("fs");
 const path = require("path");
 
-// All runtime state files live in monitor/.
+// all runtime state files live in monitor/.
 const MONITOR_DIR = path.join(__dirname, "..", "monitor");
 
-// Returns the state file path, moving an old file into monitor/ the first time
+// returns the state file path, moving an old file into monitor/ the first time
 // so existing baselines survive the change.
 function resolveStateFile(name, legacyNames = []) {
     const target = path.join(MONITOR_DIR, name);
@@ -16,7 +16,7 @@ function resolveStateFile(name, legacyNames = []) {
                 fs.mkdirSync(MONITOR_DIR, { recursive: true });
                 fs.renameSync(oldPath, target);
                 console.log(`Moved ${legacy} to monitor/${name}.`);
-                // Drop the old folder when it is now empty (never the repo root).
+                // drop the old folder when it's now empty (never the repo root).
                 const legacyDir = path.dirname(oldPath);
                 if (legacyDir !== path.join(__dirname, "..")) {
                     try {
@@ -25,7 +25,7 @@ function resolveStateFile(name, legacyNames = []) {
                 }
             } catch (error) {
                 console.warn(`Could not move ${legacy} to monitor/${name}:`, error.message);
-                // Keep using the readable legacy file instead of starting fresh.
+                // keep using the readable legacy file instead of starting fresh.
                 return oldPath;
             }
             break;

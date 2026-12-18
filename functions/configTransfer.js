@@ -1,15 +1,15 @@
 const crypto = require("crypto");
 const zlib = require("zlib");
 
-// A configuration code is a self-contained snapshot:
+// a configuration code is a self-contained snapshot:
 //   WGC1.<deflated base64url JSON>.<checksum>
-// Because the settings are embedded in the code itself, changing the exporting
+// because the settings are embedded in the code itself, changing the exporting
 // server's configuration later never changes an already exported code.
 const CODE_PREFIX = "WGC1";
 const CODE_VERSION = 2;
 const MAX_CODE_LENGTH = 20000;
 
-// Short keys keep the payload small; the code is compressed afterwards anyway.
+// short keys keep the payload small; the code is compressed afterwards anyway.
 const SHORT_KEYS = {
     name: "n",
     bio: "b",
@@ -47,7 +47,7 @@ function checksum(body) {
     return crypto.createHash("sha256").update(body).digest("hex").slice(0, 8);
 }
 
-// Empty arrays that are a real choice (e.g. no games selected) must survive.
+// empty arrays that are a real choice (e.g. no games selected) must survive.
 const MEANINGFUL_EMPTY_ARRAYS = new Set([
     "speedrunGames", "speedrunPresets", "hiddenGroups", "interwikiRoles", "interwikiUsers", "talkWikis", "removedWikis"
 ]);
@@ -55,7 +55,7 @@ const MEANINGFUL_EMPTY_ARRAYS = new Set([
 function compactConfig(config) {
     const out = {};
     for (const [key, short] of Object.entries(SHORT_KEYS)) {
-        // Older saves stored null for "everyone"; export it as an explicit list.
+        // older saves stored null for "everyone"; export it as an explicit list.
         let value = config?.[key];
         if (value === null && ["interwikiRoles", "interwikiUsers"].includes(key)) value = [];
         if (value === undefined || value === null || value === "") continue;
@@ -91,7 +91,7 @@ function decodePayload(body) {
     try {
         return JSON.parse(zlib.brotliDecompressSync(raw).toString("utf8"));
     } catch {
-        // Older codes used zlib deflate.
+        // older codes used zlib deflate.
         try {
             return JSON.parse(zlib.inflateSync(raw).toString("utf8"));
         } catch {
@@ -161,7 +161,7 @@ function sanitizeWiki(key, wiki) {
     };
 }
 
-// Only known settings with valid types make it into the server config.
+// only known settings with valid types make it into the server config.
 function sanitizeConfig(raw) {
     const out = {};
 
@@ -206,7 +206,7 @@ function sanitizeConfig(raw) {
     }
 
     for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId", "speedrunEmoji", "contribsEmoji"]) {
-        // Require a string: JSON numbers lose precision before this point.
+        // require a string: json numbers lose precision before this point.
         if (typeof raw[key] === "string" && ID_PATTERN.test(raw[key])) out[key] = raw[key];
     }
 
@@ -244,11 +244,11 @@ function sanitizeConfig(raw) {
         const value = raw[key];
         if (value === undefined) continue;
         if (!Array.isArray(value)) throw new Error(`${key} must be a list of Discord IDs.`);
-        // Require strings: numbers lose precision before this point.
+        // require strings: numbers lose precision before this point.
         const ids = [...new Set(value)];
         const invalid = ids.find(id => typeof id !== "string" || !ID_PATTERN.test(id));
         if (invalid !== undefined) throw new Error(`${key} contains an invalid ID: \`${String(invalid).slice(0, 40)}\`.`);
-        // An explicitly empty list is a valid policy.
+        // an explicitly empty list is a valid policy.
         out[key] = ids.slice(0, 25);
     }
 

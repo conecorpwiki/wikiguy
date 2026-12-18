@@ -362,7 +362,7 @@ async function handleSpeedrunRequest(interaction, gameKey, categoryId, levelId =
             leaderboardSection.setThumbnailAccessory(thumbnail => thumbnail.setURL(thumbnailUrl));
             container.addSectionComponents(leaderboardSection);
         } else {
-            // A Section without an accessory is invalid.
+            // a Section without an accessory is invalid.
             container.addTextDisplayComponents(new TextDisplayBuilder().setContent(description));
         }
 

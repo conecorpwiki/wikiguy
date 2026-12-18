@@ -1,7 +1,7 @@
 let fetchInstance;
 /**
- * Lazy-loading node-fetch wrapper.
- * Requires Node.js >= 17.3.0 for AbortSignal.timeout support in callers.
+ * lazy-loading node-fetch wrapper.
+ * requires Node.js >= 17.3.0 for AbortSignal.timeout support in callers.
  */
 async function retry(operation, label, attempts = 3) {
     let lastError;
@@ -34,7 +34,7 @@ const fetch = async (...args) => {
     return retry(async () => {
         const requestOptions = { ...options };
 
-        // add a fresh timeout for each attempt so one timeout does not cancel all retries.
+        // add a fresh timeout for each attempt so one timeout doesn't cancel all retries.
         if (AbortSignal.timeout && !hasExplicitSignal) {
             requestOptions.signal = AbortSignal.timeout(10000);
         }
@@ -50,11 +50,11 @@ const fetch = async (...args) => {
 };
 
 /**
- * Truncates a markdown string to a certain number of paragraphs.
- * Paragraphs are assumed to be separated by double newlines (\n\n).
- * @param {string} text - The markdown text to truncate.
- * @param {number} maxParagraphs - Maximum number of paragraphs to keep.
- * @returns {string} - The truncated text.
+ * truncates a markdown string to a certain number of paragraphs.
+ * paragraphs are assumed to be separated by double newlines (\n\n).
+ * @param {string} text - the markdown text to truncate.
+ * @param {number} maxParagraphs - maximum number of paragraphs to keep.
+ * @returns {string} - the truncated text.
  */
 function truncateToParagraphs(text, maxParagraphs = 2, maxCharacters = null) {
     if (!text) return "";
@@ -69,7 +69,7 @@ function truncateToParagraphs(text, maxParagraphs = 2, maxCharacters = null) {
         result = result.slice(0, Math.max(0, maxCharacters - 3)).replace(/\s+$/, '') + '...';
     }
 
-    // Preserve the original Discord message limit for general page content.
+    // preserve the original discord message limit for general page content.
     if (result.length > 2000) {
         let truncated = "";
         for (const para of paragraphs) {
@@ -88,14 +88,14 @@ function truncateToParagraphs(text, maxParagraphs = 2, maxCharacters = null) {
 }
 
 /**
- * Fail loudly with the real HTTP status when a MediaWiki API responds with a
- * Cloudflare challenge/block page instead of JSON, before attempting to parse it.
+ * fail loudly with the real HTTP status when a mediawiki API responds with a
+ * Cloudflare challenge/block page instead of json, before attempting to parse it.
  */
 async function assertJsonResponse(res) {
     const contentType = res.headers.get('content-type') || '';
     if (res.ok && /json/i.test(contentType)) return;
 
-    // We only reach here when we are about to throw, so consume the body directly.
+    // we only reach here when we're about to throw, so consume the body directly.
     // (res.clone() can stall on large challenge pages because the original body
     // is never read.)
     const body = await res.text().catch(() => '');

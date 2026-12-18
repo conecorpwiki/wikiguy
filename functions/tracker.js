@@ -26,7 +26,7 @@ function saveState() {
     const tempPath = `${statePath}.tmp`;
     try {
         fs.writeFileSync(tempPath, `${JSON.stringify(lastAnnouncedVisits, null, 2)}\n`);
-        // Rename only after the write succeeded, so a failure keeps the last snapshot.
+        // rename only after the write succeeded, so a failure keeps the last snapshot.
         fs.renameSync(tempPath, statePath);
     } catch (error) {
         try {
@@ -36,7 +36,7 @@ function saveState() {
     }
 }
 
-// Old state entries only had a name/lastVisit/lastUpdatedTimestamp. They have
+// old state entries only had a name/lastVisit/lastUpdatedTimestamp. they have
 // no baselines for places, notifications or update history, so treat them like
 // a first launch instead of announcing everything as new.
 function isLegacyRecord(record) {
@@ -48,7 +48,7 @@ function isLegacyRecord(record) {
 
 function isConfigured() {
     const games = getGames();
-    // A ping role is optional: without one the tracker posts without pings.
+    // a ping role is optional: without one the tracker posts without pings.
     return games.length > 0 &&
         games.every(game =>
             game.channelId && !game.channelId.startsWith("DISCORD_") &&
@@ -56,10 +56,10 @@ function isConfigured() {
         );
 }
 
-// Distribution entries are a universe ID string or an object:
+// distribution entries are a universe id string or an object:
 //   { "universeId": "123", "update": true, "visit": true,
 //     "updatePing": true, "visitPing": false, "frequency": 1000000 }
-// update/visit default to true; pings default to update-only. A legacy "ping"
+// update/visit default to true; pings default to update-only. a legacy "ping"
 // key applies to both.
 function normalizeGame(channelId, entry) {
     const isObject = entry && typeof entry === "object";
@@ -84,13 +84,13 @@ function getGames() {
         }).filter(game => game.universeId && game.channelId);
     }
 
-    // Backward-compatible support for the original channelId/universeId format.
+    // backward-compatible support for the original channelId/universeId format.
     const legacy = getTrackerConfig();
     const universeIds = Array.isArray(legacy?.universeId) ? legacy.universeId : [legacy?.universeId];
     const channelIds = Array.isArray(legacy?.channelId) ? legacy.channelId : [legacy?.channelId];
 
     return universeIds
-        // A single channel can be shared by every configured universe.
+        // a single channel can be shared by every configured universe.
         .map((universeId, index) => normalizeGame(
             channelIds[index] || (channelIds.length === 1 ? channelIds[0] : "") || "",
             universeId
@@ -99,7 +99,7 @@ function getGames() {
 }
 
 async function fetchJson(url, options = {}) {
-    // Bound the whole request (including the body read).
+    // bound the whole request (including the body read).
     const response = await fetch(url, { ...options, signal: options?.signal ?? AbortSignal.timeout(10000) });
     if (!response.ok) throw new Error(`${response.status} ${response.statusText} (${url})`);
     return response.json();
@@ -109,7 +109,7 @@ function formatMinutes(milliseconds) {
     return Math.max(1, Math.ceil(milliseconds / 60_000));
 }
 
-// games.roblox.com hides private universes behind generic placeholders. The
+// games.roblox.com hides private universes behind generic placeholders. the
 // cookie-free v2 places endpoint (the one used for update detection) still
 // returns the real root-place name, so use it as the display-name fallback.
 function isPlaceholderName(value) {
@@ -193,9 +193,9 @@ async function checkTracker(client, game) {
             return map;
         }, {});
         const currentPlaceIds = Object.keys(currentPlaceMap).map(Number);
-        // The v2 endpoint gives each place its own `updated` timestamp. Root place
+        // the v2 endpoint gives each place its own `updated` timestamp. root place
         // changes drive the usual "game updated" message; subplace changes get
-        // their own no-ping announcement, so they are compared per place.
+        // their own no-ping announcement, so they're compared per place.
         const currentPlaceUpdates = places.reduce((map, place) => {
             if (place.updated) map[place.id] = place.updated;
             return map;
@@ -204,7 +204,7 @@ async function checkTracker(client, game) {
         const latestRootUpdate = rootPlace?.updated || null;
         const gameName = resolveGameName(gameData.name, rootPlace?.name);
 
-        // Checkpoints are per destination channel, so one channel's update does
+        // checkpoints are per destination channel, so one channel's update does
         // not consume another channel's announcement.
         const stateKey = `${channelId}:${universeId}`;
         let record = lastAnnouncedVisits[stateKey] || {};
@@ -214,8 +214,8 @@ async function checkTracker(client, game) {
             delete record.lastUpdatedTimestamp;
             hasChanges = true;
         }
-        // When seeding, adopt the current places and their timestamps as the
-        // baseline so they are not announced as new/updated.
+        // when seeding, adopt the current places and their timestamps as the
+        // baseline so they aren't announced as new/updated.
         const previousPlaceIds = seedBaseline ? currentPlaceIds : (record.placeIds || []);
         const newPlaceIds = currentPlaceIds.filter(id => !previousPlaceIds.includes(id));
         const seedPlaceUpdates = typeof record.placeUpdates === "undefined";
@@ -244,8 +244,8 @@ async function checkTracker(client, game) {
             }
         }
 
-        // One poll serves both aspects; each part checks its own feature and
-        // the per-aspect channel lists from /setup (null = every route).
+        // one poll serves both aspects; each part checks its own feature and
+        // the per-aspect channel lists from /panel (null = every route).
         const canVisit = getServerFeature(channel.guildId, 'visitTracker');
         const canUpdate = getServerFeature(channel.guildId, 'updateTracker');
         if (!canVisit && !canUpdate) return;
@@ -254,7 +254,7 @@ async function checkTracker(client, game) {
         const canUpdateHere = canUpdate && (!Array.isArray(settings.updateChannels) || settings.updateChannels.includes(channelId));
         if (!canVisitHere && !canUpdateHere) return;
 
-        // A route saved in another server cannot steer this channel's feed.
+        // a route saved in another server can't steer this channel's feed.
         const route = getTrackerRoutes().get(channelId);
         if (route?.ownerGuildId && route.ownerGuildId !== String(channel.guildId)) {
             if (!warnedChannels.has(`owner:${channelId}`)) {
@@ -267,7 +267,7 @@ async function checkTracker(client, game) {
         const pingRoleId = getTrackerRoleId(channel.guildId);
         const visitPingRoleId = getVisitPingRoleId(channel.guildId);
 
-        // Posting needs Send Messages (or Send Messages in Threads).
+        // posting needs Send Messages (or Send Messages in Threads).
         const permissions = channel.permissionsFor?.(client.user);
         const requiredPermission = channel.isThread?.()
             ? PermissionFlagsBits.SendMessagesInThreads
@@ -336,7 +336,7 @@ async function checkTracker(client, game) {
             if (canUpdateHere && announceUpdates) {
                 if (await flushUpdateBatch(channel, record, Date.now(), updatePing && Boolean(pingRoleId), settings)) hasChanges = true;
             } else {
-                // Nothing will be posted: drop the queue so it cannot flood later.
+                // nothing will be posted: drop the queue so it can't flood later.
                 record.pendingUpdates = [];
                 hasChanges = true;
             }
@@ -357,13 +357,13 @@ async function checkTracker(client, game) {
         const notificationsReady = !Number.isFinite(notificationsSuppressedUntil) || Date.now() >= notificationsSuppressedUntil;
         if (notificationsReady && Number.isFinite(frequency) && frequency > 0) {
             const nextMilestone = Math.floor(gameData.visits / frequency) * frequency;
-            // Compare the reached milestone with the last one announced, so a
-            // changed frequency is not skipped.
+            // compare the reached milestone with the last one announced, so a
+            // changed frequency isn't skipped.
             if (nextMilestone > record.lastVisit) {
                 record.lastVisit = nextMilestone;
                 hasChanges = true;
                 if (canVisitHere && announceVisits) {
-                    // No role configured means no pings at all.
+                    // no role configured means no pings at all.
                     const roleId = visitPing && visitPingRoleId ? visitPingRoleId : null;
                     await channel.send(`${roleId ? `<@&${roleId}> ` : ""}**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);
                 }
@@ -390,7 +390,7 @@ function startTracker(client) {
         loadState();
         let warned = false;
 
-        // Reschedules itself so /admin changes (interval, distribution) apply
+        // reschedules itself so /admin changes (interval, distribution) apply
         // without a restart.
         const loop = async () => {
             if (!isConfigured()) {
@@ -399,7 +399,7 @@ function startTracker(client) {
                     console.warn("Tracker is enabled, but TRACKER is not configured; tracker checks are paused.");
                 }
             } else {
-                // Work is selected per destination server: any server that
+                // work is selected per destination server: any server that
                 // enabled the tracker gets its channels checked.
                 const trackerGuilds = [
                     getTrackerConfig().guildId,

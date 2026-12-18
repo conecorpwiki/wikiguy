@@ -3,6 +3,42 @@ const { EMOJIS } = require("../config.js");
 const { getBotUserAgent } = require("../bot/name.js");
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 
+// The ContributionScores extension is checked once per wiki (6h cache).
+const extensionCache = new Map();
+const EXTENSION_CACHE_MS = 6 * 60 * 60 * 1000;
+
+async function hasContributionScores(wikiConfig) {
+    if (!wikiConfig?.apiEndpoint) return false;
+    const cached = extensionCache.get(wikiConfig.apiEndpoint);
+    if (cached && Date.now() < cached.expiresAt) return cached.supported;
+
+    let supported = false;
+    try {
+        const params = new URLSearchParams({
+            action: "query",
+            format: "json",
+            formatversion: "2",
+            meta: "siteinfo",
+            siprop: "extensions"
+        });
+        const res = await fetch(`${wikiConfig.apiEndpoint}?${params}`, {
+            headers: { "User-Agent": getBotUserAgent() },
+            signal: AbortSignal.timeout(5000)
+        });
+        if (res.ok) {
+            const extensions = (await res.json()).query?.extensions || [];
+            supported = extensions.some(extension =>
+                String(extension.name || "").toLowerCase() === "contributionscores"
+            );
+        }
+    } catch (error) {
+        console.warn("Failed to check the ContributionScores extension:", error.message);
+    }
+
+    extensionCache.set(wikiConfig.apiEndpoint, { supported, expiresAt: Date.now() + EXTENSION_CACHE_MS });
+    return supported;
+}
+
 async function getContributionScores(wikiConfig, days = "7", emojiId = null) {
     try {
         const params = new URLSearchParams({
@@ -24,18 +60,18 @@ async function getContributionScores(wikiConfig, days = "7", emojiId = null) {
             result: "No content available."
         };
 
-        // Basic Regex to pull the username and score from the HTML table
+        // basic regex to pull the username and score from the html table
         const rows = html.split('<tr class="">');
-        rows.shift(); // Remove header
+        rows.shift(); // remove header
 
-        // MediaWiki Contribution Scores extension: 0 = all time
+        // mediawiki Contribution Scores extension: 0 = all time
         // https://www.mediawiki.org/wiki/Extension:Contribution_Scores
         const periodLabel = days === "0" ? "all time" : `the past ${days} days`;
 
         let dataSummary = `## Edit leaderboard for [${wikiConfig.name}](${wikiConfig.articlePath}Special:ContributionScores)\n`;
         dataSummary += `-# Top 10 users over ${periodLabel}\n`;
         
-        // Extract raw data into an array
+        // extract raw data into an array
         const userData = rows.map((row) => {
             const user = row.match(/<bdi>(.*?)<\/bdi>/)?.[1] || "Unknown";
             const stats = [...row.matchAll(/>([\d,]+)\s*<\/td>/g)];
@@ -47,11 +83,11 @@ async function getContributionScores(wikiConfig, days = "7", emojiId = null) {
             return { user, score, edits };
         });
         
-        // Find the character length of the highest number (e.g., "100" = 3)
+        // find the character length of the highest number (e.g., "100" = 3)
         const maxScoreLength = Math.max(...userData.map(d => d.score.length), 1);
         const maxEditLength = Math.max(...userData.map(d => d.edits.length), 1);
         
-        // Loop through the data and build the string with padding
+        // loop through the data and build the string with padding
         userData.forEach((data, i) => {
             const paddedScore = data.score.padStart(maxScoreLength, ' ');
             const paddedEdits = data.edits.padStart(maxEditLength, ' ');
@@ -93,6 +129,11 @@ async function handleContribScoresRequest(request, { toggleContribScore, WIKIS, 
        return;
     }
 
+    if (!(await hasContributionScores(wikiConfig))) {
+        await request.reply({ content: 'Contribution scores are not available on this wiki (the ContributionScores extension is missing).', flags: MessageFlags.Ephemeral });
+        return;
+    }
+
     try {
         if (isInteraction) {
             const ephemeral = request.options.getBoolean('ephemeral');
@@ -105,7 +146,7 @@ async function handleContribScoresRequest(request, { toggleContribScore, WIKIS, 
             return await request.reply({ content: result.error });
         } else {
             const container = buildPageEmbed(result.title, result.result, null, wikiConfig);
-            // A button-only embed returns just the action row.
+            // a button-only embed returns just the action row.
             if (typeof container.addActionRowComponents === "function") {
                 container.addActionRowComponents(new ActionRowBuilder().addComponents(
                     new ButtonBuilder()
@@ -147,5 +188,5 @@ async function handleContribScoresRequest(request, { toggleContribScore, WIKIS, 
     }
 }
 
-module.exports = { getContributionScores, handleContribScoresRequest };
+module.exports = { getContributionScores, handleContribScoresRequest, hasContributionScores };
 

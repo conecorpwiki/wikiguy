@@ -1,26 +1,26 @@
-// Periodically watches the wiki's talk namespaces (except User talk, Blog talk
+// periodically watches the wiki's talk namespaces (except User talk, Blog talk
 // and User blog talk) for new topics and mirrors
-// only the opening post of each topic to a Discord channel.
+// only the opening post of each topic to a discord channel.
 //
-// How it works:
-//   1. On bot ready (and then every TALK_CHECK_INTERVAL_MS), it asks the
-//      MediaWiki API for recent changes in every talk namespace (discovered
+// how it works:
+//   1. on bot ready (and then every TALK_CHECK_INTERVAL_MS), it asks the
+//      mediawiki API for recent changes in every talk namespace (discovered
 //      from siteinfo, excluding User talk, Blog talk and User blog talk).
-//      Changes tagged
+//      changes tagged
 //      `discussiontools-newtopic` — or whose edit summary is a "new section"
-//      summary — are new topics. Replies (`discussiontools-reply`) are ignored.
-//   2. Processed recent-change IDs are stored in a gitignored state file, so a
-//      topic is only announced once. The query overlaps the previous check by
+//      summary — are new topics. replies (`discussiontools-reply`) are ignored.
+//   2. processed recent-change ids are stored in a gitignored state file, so a
+//      topic is only announced once. the query overlaps the previous check by
 //      a minute to cope with recent changes being inserted slightly out of order.
-//      On a fresh deployment (no state file), only topics from the last 15
-//      minutes are considered, so a restart does not spam old discussions.
-//   3. The revision that created the topic is fetched by ID. Because parsing
+//      on a fresh deployment (no state file), only topics from the last 15
+//      minutes are considered, so a restart doesn't spam old discussions.
+//   3. the revision that created the topic is fetched by id. because parsing
 //      happens at that exact revision, replies added later never leak in, even
 //      if the bot is running behind.
-//   4. The topic's section wikitext is converted to Discord markdown, images
+//   4. the topic's section wikitext is converted to discord markdown, images
 //      are attached with an alt text (falling back to the file name), and the
-//      signature date is converted to a Discord `<t:unix:F>` timestamp.
-//   5. The message is sent through a webhook so the author's name and wiki
+//      signature date is converted to a discord `<t:unix:F>` timestamp.
+//   5. the message is sent through a webhook so the author's name and wiki
 //      profile avatar can be used as per-message overrides.
 
 const fs = require("fs");
@@ -40,8 +40,8 @@ const { getServerFeature } = require("../functions/serverConfig.js");
 const { getServerWiki, getWatcherChannel, getWatcherInterval, getTalkWikis } = require("../functions/serverConfig.js");
 const { resolveStateFile } = require("../functions/monitorState.js");
 
-// MediaWiki convention: even namespaces are subject pages, odd ones are their
-// talk pages. User talk (3), Blog talk and User blog talk are deliberately
+// mediawiki convention: even namespaces are subject pages, odd ones are their
+// talk pages. user talk (3), blog talk and user blog talk are deliberately
 // excluded.
 const EXCLUDED_TALK_NAMESPACES = new Set([3]);
 let pollInProgress = false;
@@ -72,10 +72,10 @@ function getTalkChannelId() {
     return getWatcherChannel(UPLOAD?.guildId, "talk");
 }
 
-// --- STATE FILE ---
+// --- state file ---
 
 // { webhookId, forumThreadId, processedIds: string[], lastCheck: ISO timestamp }
-// `fresh` is runtime-only (it is not saved): true when there is no usable state
+// `fresh` is runtime-only (it's not saved): true when there's no usable state
 // file yet, meaning the watcher should limit its first check to a short window.
 function loadState() {
     try {
@@ -109,7 +109,7 @@ function saveState(state) {
         };
         const tempPath = `${STATE_FILE}.tmp`;
         fs.writeFileSync(tempPath, JSON.stringify(data, null, 2));
-        // Rename only after the write succeeded, so a failure keeps the last checkpoint.
+        // rename only after the write succeeded, so a failure keeps the last checkpoint.
         fs.renameSync(tempPath, STATE_FILE);
     } catch (err) {
         try {
@@ -119,10 +119,10 @@ function saveState(state) {
     }
 }
 
-// --- WIKI API ---
+// --- wiki api ---
 
-// Discovers the wiki's talk namespaces from siteinfo so custom talk namespaces
-// are included automatically. Cached for an hour; falls back to the built-ins.
+// discovers the wiki's talk namespaces from siteinfo so custom talk namespaces
+// are included automatically. cached for an hour; falls back to the built-ins.
 async function getTalkNamespaces(wikiConfig) {
     const cached = talkNamespacesCache.get(wikiConfig.apiEndpoint);
     if (cached?.ids && Date.now() < cached.expiresAt) {
@@ -164,7 +164,7 @@ function isNewTopic(change) {
     const tags = Array.isArray(change.tags) ? change.tags : [];
     if (tags.includes("discussiontools-reply")) return false;
     if (tags.includes("discussiontools-newtopic")) return true;
-    // Fallback for topics started in a plain wikitext editor: MediaWiki's
+    // fallback for topics started in a plain wikitext editor: mediawiki's
     // standard summary for those is "/* Section */ new section".
     return /\/\*[\s\S]*?\*\/\s*new section\b/i.test(String(change.comment || ""));
 }
@@ -189,8 +189,8 @@ function buildRecentChangesParams(state, namespaces, sinceMs = null) {
         rclimit: "500",
     });
 
-    // rcstart is the LOWER bound: with rcdir=newer, MediaWiki returns changes
-    // from rcstart up to now. Using rcdir=older here would walk backwards from
+    // rcstart is the LOWER bound: with rcdir=newer, mediawiki returns changes
+    // from rcstart up to now. using rcdir=older here would walk backwards from
     // that bound into months-old history instead of the recent window.
     let startMs = Date.now() - FRESH_DEPLOYMENT_WINDOW_MS;
     if (Number.isFinite(sinceMs)) startMs = sinceMs;
@@ -206,7 +206,7 @@ async function getNewTopicChanges(wikiConfig, wikiKey, state, sinceMs = null) {
     const changes = [];
     let rccontinue = null;
 
-    // Drain every continuation page for the same window before advancing.
+    // drain every continuation page for the same window before advancing.
     do {
         const params = new URLSearchParams(baseParams);
         if (rccontinue) params.set("rccontinue", rccontinue);
@@ -228,7 +228,7 @@ async function getNewTopicChanges(wikiConfig, wikiKey, state, sinceMs = null) {
         .filter(isNewTopic)
         .filter(change => {
             if (processed.has(`${wikiKey}:${change.rcid}`)) return false;
-            // State saved before multi-wiki support has plain IDs (old default wiki).
+            // state saved before multi-wiki support has plain ids (old default wiki).
             return !(wikiKey === TALK_WIKI && processed.has(String(change.rcid)));
         })
         .sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
@@ -257,11 +257,11 @@ async function getRevision(wikiConfig, revid) {
     };
 }
 
-// --- WIKITEXT PARSING ---
+// --- wikitext parsing ---
 
-// Decodes the entities MediaWiki leaves in edit summaries and wikitext without
-// running the text through an HTML parser, which would eat the `<url>` part of
-// generated Discord markdown links.
+// decodes the entities mediawiki leaves in edit summaries and wikitext without
+// running the text through an html parser, which would eat the `<url>` part of
+// generated discord markdown links.
 function decodeEntities(value) {
     return String(value ?? "")
         .replace(/&lt;/g, "<")
@@ -284,8 +284,8 @@ function normalizeHeading(value) {
     return cleanInline(value).toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-// Returns only the wikitext of the topic's section at the revision that
-// created it. Later replies are on a different revision and cannot appear here.
+// returns only the wikitext of the topic's section at the revision that
+// created it. later replies are on a different revision and can't appear here.
 function extractSectionWikitext(wikitext, sectionName) {
     const wanted = normalizeHeading(sectionName);
     const rawWanted = cleanInline(sectionName).toLowerCase();
@@ -317,7 +317,7 @@ MONTHS.forEach((name, index) => {
     MONTH_LOOKUP.set(name.slice(0, 3).toLowerCase(), index);
 });
 
-// Offsets in minutes from UTC for common signature timezones. CST is treated
+// offsets in minutes from UTC for common signature timezones. CST is treated
 // as US Central (wiki signatures are overwhelmingly US-centric); numeric
 // offsets such as (UTC+2) and (GMT-05:00) are handled separately below.
 const NAMED_OFFSETS = {
@@ -359,8 +359,8 @@ function partsToUnix(parts, offsetMinutes) {
     return Math.floor((localMs - offsetMinutes * 60 * 1000) / 1000);
 }
 
-// Converts a wiki signature date into Unix seconds, accepting MediaWiki's
-// default format as well as American and ISO-style dates. Discord renders
+// converts a wiki signature date into unix seconds, accepting mediawiki's
+// default format as well as american and ISO-style dates. discord renders
 // `<t:unix:F>` in each viewer's own timezone, so the signature's timezone
 // abbreviation/offset is applied when computing the instant.
 function parseSignatureTimestamp(raw, fallback) {
@@ -385,7 +385,7 @@ function parseSignatureTimestamp(raw, fallback) {
     text = text.replace(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day)?[,. ]+/i, "");
     text = text.replace(/\s+at\s+/i, " ");
 
-    // Put time-first signatures (01:13, 20 November 2026 / 1:13 PM, November 20,
+    // put time-first signatures (01:13, 20 November 2026 / 1:13 PM, November 20,
     // 2026) into date-first order so the patterns below handle both styles.
     const timeFirst = text.match(/^(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?),\s*(.+)$/i);
     if (timeFirst) text = `${timeFirst[2]} ${timeFirst[1]}`.trim();
@@ -404,7 +404,7 @@ function parseSignatureTimestamp(raw, fallback) {
         }
     }
 
-    // November 20, 2026 01:13 (American month-first)
+    // November 20, 2026 01:13 (american month-first)
     if (!parts) {
         m = text.match(/^([A-Za-z]{3,12})\.?\s+(\d{1,2}),?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
         if (m) {
@@ -415,7 +415,7 @@ function parseSignatureTimestamp(raw, fallback) {
         }
     }
 
-    // 11/20/2026 1:13 AM (American month-first, with a day-first guard)
+    // 11/20/2026 1:13 AM (american month-first, with a day-first guard)
     if (!parts) {
         m = text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
         if (m) {
@@ -445,15 +445,15 @@ function parseSignatureTimestamp(raw, fallback) {
         if (unix !== null) return unix;
     }
 
-    // Last resort for anything else. Parse explicitly as UTC so the result
-    // does not depend on the machine running the bot, then apply any offset.
+    // last resort for anything else. parse explicitly as UTC so the result
+    // doesn't depend on the machine running the bot, then apply any offset.
     const asUtc = Date.parse(`${text} UTC`);
     const loose = Number.isFinite(asUtc) ? asUtc : Date.parse(text);
     return Number.isFinite(loose) ? Math.floor((loose - offset * 60 * 1000) / 1000) : fallbackUnix;
 }
 
-// Signatures can use any of the formats parseSignatureTimestamp understands,
-// not just MediaWiki's default. The last date-like string in the section is
+// signatures can use any of the formats parseSignatureTimestamp understands,
+// not just mediawiki's default. the last date-like string in the section is
 // the signature; the same regexes are used globally, so each is reset first.
 const SIGNATURE_DATE_PATTERNS = [
     /\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?,\s*[A-Za-z]{3,12}\s+\d{1,2},?\s+\d{4}(?:\s*\([^)]*\))?/gi,
@@ -479,8 +479,8 @@ function findSignatureDate(text) {
     return best;
 }
 
-// Splits the opening post into its body and the signature's date. The
-// signature is kept in wikitext (MediaWiki expands ~~~~ on save), so any
+// splits the opening post into its body and the signature's date. the
+// signature is kept in wikitext (mediawiki expands ~~~~ on save), so any
 // timezone the user chose is preserved instead of forcing UTC.
 function extractSignatureAndBody(sectionWikitext, revisionTimestamp) {
     const signature = findSignatureDate(String(sectionWikitext || ""));
@@ -489,7 +489,7 @@ function extractSignatureAndBody(sectionWikitext, revisionTimestamp) {
     if (!signature) return { body: String(sectionWikitext || "").trim(), timestamp, unix };
 
     let cut = signature.index;
-    // Cut the signature off at its user link, not just at the timestamp, so
+    // cut the signature off at its user link, not just at the timestamp, so
     // nothing like `[[User:X|X]] ([[User talk:X|talk]])` survives in the body.
     // `lastIndexOf` keeps an earlier user link in the actual post intact.
     const lookback = Math.max(0, cut - 1000);
@@ -510,11 +510,11 @@ function extractSignatureAndBody(sectionWikitext, revisionTimestamp) {
 function wikitextToDiscord(wikitext, wikiConfig) {
     let text = String(wikitext || "");
     text = text.replace(/<!--[\s\S]*?-->/g, "");
-    // Strip literal HTML before inserting Discord links: otherwise the
-    // `<...>` around a URL would be mistaken for an HTML tag and removed.
+    // strip literal html before inserting discord links: otherwise the
+    // `<...>` around a URL would be mistaken for an html tag and removed.
     text = text.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "");
 
-    // Pull file links out first so they become Discord attachments, not links.
+    // pull file links out first so they become discord attachments, not links.
     const images = [];
     text = text.replace(/\[\[\s*(?:File|Image)\s*:\s*([^\]|]+)((?:\|[^\]]*)?)\]\]/gi, (_, rawName, rawParams) => {
         const fileName = String(rawName).trim();
@@ -588,7 +588,7 @@ async function buildAttachments(wikiConfig, images) {
     return files;
 }
 
-// --- DISCORD TARGET ---
+// --- discord target ---
 
 async function ensureOpen(thread) {
     try {
@@ -655,7 +655,7 @@ async function resolveTarget(client, state) {
         return null;
     }
 
-    // The destination must stay in the upload server.
+    // the destination must stay in the upload server.
     if (channel?.guildId && String(channel.guildId) !== String(UPLOAD?.guildId)) {
         console.error(`talkWatch: channel ${channel.id} is not in the configured server; skipping.`);
         return null;
@@ -664,16 +664,16 @@ async function resolveTarget(client, state) {
     if (channel?.type === ChannelType.GuildForum) {
         const post = await resolveForumPost(client, channel, state.forumThreadId);
         if (!post) return null;
-        // Persist the verified post so later runs reuse it.
+        // persist the verified post so later runs reuse it.
         state.forumThreadId = post.id;
         return { channel, threadId: post.id };
     }
-    // A direct channel must not reuse a thread from a previous forum destination.
+    // a direct channel must not reuse a thread from a previous forum destination.
     return { channel, threadId: null };
 }
 
-// Webhooks allow the per-message `username` / `avatarURL` overrides that a
-// regular bot message cannot use. The webhook is created once and its ID is
+// webhooks allow the per-message `username` / `avatarURL` overrides that a
+// regular bot message can't use. the webhook is created once and its id is
 // persisted so restarts reuse it.
 async function resolveWebhook(client, channel, state) {
     if (state.webhookId) {
@@ -711,7 +711,7 @@ async function resolveWebhook(client, channel, state) {
     }
 }
 
-// --- MESSAGE BUILDING ---
+// --- message building ---
 
 function buildMessage({ sectionName, body, unix, sectionUrl, pageLabel, talkPageUrl }) {
     const header = `## ${sectionName}\n`;
@@ -746,7 +746,7 @@ function displayPageName(pageTitle) {
     return title.replace(/^Talk\s*:/i, "").trim() || title;
 }
 
-// --- MAIN CHECK ---
+// --- main check ---
 
 async function checkForNewTopics(client) {
     const wikiKeys = getTalkWikis(UPLOAD?.guildId);
@@ -756,10 +756,10 @@ async function checkForNewTopics(client) {
     }
 
     const state = loadState();
-    // Capture the scan start so the checkpoint never moves past changes that a
-    // slow wiki query did not cover yet.
+    // capture the scan start so the checkpoint never moves past changes that a
+    // slow wiki query didn't cover yet.
     const scanStartedAt = new Date().toISOString();
-    // One shared time window for every watched wiki.
+    // one shared time window for every watched wiki.
     const lastCheckMs = Date.parse(state.lastCheck);
     const sinceMs = !state.fresh && Number.isFinite(lastCheckMs) ? lastCheckMs - OVERLAP_MS : null;
 
@@ -776,8 +776,8 @@ async function checkForNewTopics(client) {
             console.error(`talkWatch: failed to fetch recent changes for ${wikiKey}:`, err.message);
         }
     }
-    // On failure keep the old checkpoint so the failed interval is queried again;
-    // processed IDs stop successful wikis from being announced twice.
+    // on failure keep the old checkpoint so the failed interval is queried again;
+    // processed ids stop successful wikis from being announced twice.
     if (!hadFailure) state.lastCheck = scanStartedAt;
 
     if (!pending.length) {
@@ -787,7 +787,7 @@ async function checkForNewTopics(client) {
 
     const resolved = await resolveTarget(client, state);
     if (!resolved) {
-        saveState(state); // keep Webhook/forum IDs, but allow a retry next check
+        saveState(state); // keep webhook/forum ids, but allow a retry next check
         return;
     }
     const webhook = await resolveWebhook(client, resolved.channel, state);
@@ -833,7 +833,7 @@ async function checkForNewTopics(client) {
             state.processedIds = state.processedIds.slice(-MAX_PROCESSED_IDS);
             saveState(state);
         } catch (err) {
-            // Leave the change unprocessed so the next check can retry it.
+            // leave the change unprocessed so the next check can retry it.
             console.error(`talkWatch: failed to post topic "${sectionName}" on ${change.title}:`, err.message);
         }
     }
@@ -843,7 +843,7 @@ async function checkForNewTopics(client) {
 }
 
 function startTalkWatch(client) {
-    // Reschedules itself so /admin changes (channel, interval, enabled) apply
+    // reschedules itself so /admin changes (channel, interval, enabled) apply
     // without a restart - even when no channel was configured at startup.
     const loop = async () => {
         if (getTalkChannelId() && getServerFeature(UPLOAD?.guildId, "talkWatch") && !pollInProgress) {

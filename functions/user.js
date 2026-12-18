@@ -3,7 +3,7 @@ const { fetch, assertJsonResponse } = require("./utils.js");
 const { getPageData } = require("./page.js");
 const { getBotName, getBotUserAgent } = require("../bot/name.js");
 
-// Socials are read from the wiki being used (Fischipedia exposes the
+// socials are read from the wiki being used (Fischipedia exposes the
 // queryuserprofilev2 list; other wikis simply return nothing useful).
 async function getUserSocials(username, wikiConfig) {
     if (!wikiConfig?.apiEndpoint) return null;
@@ -18,10 +18,10 @@ async function getUserSocials(username, wikiConfig) {
         const json = await response.json();
         if (json.error) return null;
 
-        // This extension returns query as an array.
+        // this extension returns query as an array.
         const entry = Array.isArray(json.query) ? json.query[0] : json.query;
         if (!entry || typeof entry !== "object") return null;
-        // Only useful when a Discord social exists.
+        // only useful when a discord social exists.
         return entry["profile-discord"] ? entry : null;
     } catch (error) {
         console.warn("Failed to fetch user socials:", error.message);
@@ -29,7 +29,7 @@ async function getUserSocials(username, wikiConfig) {
     }
 }
 
-// User groups the wiki defines (for the User lookup configuration modal).
+// user groups the wiki defines (for the user lookup configuration modal).
 const userGroupsCache = new Map();
 const USER_GROUPS_TTL_MS = 60 * 60 * 1000;
 
@@ -48,7 +48,7 @@ async function getWikiUserGroups(wikiConfig) {
         const json = await response.json();
         const groups = (json.query?.usergroups || [])
             .map(group => String(group.name || "").trim())
-            // These are never displayed or offered as filter options.
+            // these are never displayed or offered as filter options.
             .filter(name => name && !["*", "user", "temp", "checkuser", "suppress", "no-ipinfo"].includes(name));
         userGroupsCache.set(wikiConfig.apiEndpoint, { groups, expiresAt: Date.now() + USER_GROUPS_TTL_MS });
         return groups;
@@ -86,7 +86,7 @@ async function getUserProfile(username, wikiConfig, { excludeImplicitGroups = tr
         const explicitGroups = Array.isArray(user.groups) ? user.groups : [];
         const implicitGroups = Array.isArray(user.implicitgroups) ? user.implicitgroups : [];
         const combinedGroups = excludeImplicitGroups
-            // A group that is also implicit is still an implicit membership.
+            // a group that's also implicit is still an implicit membership.
             ? explicitGroups.filter(group => !implicitGroups.includes(group))
             : [...new Set([...explicitGroups, ...implicitGroups])];
         const visibleGroups = combinedGroups.filter(group =>

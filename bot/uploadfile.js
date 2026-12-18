@@ -71,7 +71,7 @@ const pendingUploads = new Map();
 const sessionCache = new Map();
 const loadingMessages = new Map();
 const titleBlacklistCache = new Map();
-// loading message ID -> { userId, filename } so concurrent /upload runs don't
+// loading message id -> { userId, filename } so concurrent /upload runs don't
 // overwrite each other's requested filename.
 const uploadFilenames = new Map();
 
@@ -105,7 +105,7 @@ async function handleUploadInteraction(interaction) {
         (interaction.isButton() && interaction.customId.startsWith("upload:"));
 
     if (uploadScoped) {
-        // Deny stays available so a pending upload can always be cleaned up.
+        // deny stays available so a pending upload can always be cleaned up.
         const isCleanup = interaction.isButton() && interaction.customId.startsWith("upload:deny:");
         if (!isCleanup) {
             if (interaction.guildId !== UPLOAD?.guildId) {
@@ -160,7 +160,7 @@ async function handleUploadCommand(interaction) {
         }).catch(() => {});
     }
 
-    // A stale registration can still invoke it after the command was disabled.
+    // a stale registration can still invoke it after the command was disabled.
     if (!getServerCommandEnabled(interaction.guildId, "upload")) {
         return interaction.reply({
             content: "This command is not available in this server.",
@@ -222,7 +222,7 @@ async function handleUploadCommand(interaction) {
 }
 
 /**
- * Sends the public "is uploading a file" message and remembers it by id so the
+ * sends the public "is uploading a file" message and remembers it by id so the
  * upload preview can edit it once the upload finishes.
  */
 async function sendLoadingMessage(interaction, filename = null) {
@@ -241,7 +241,7 @@ async function sendLoadingMessage(interaction, filename = null) {
 }
 
 /**
- * Builds "@user is uploading a file `file.png`, ..." without any mention syntax.
+ * builds "@user is uploading a file `file.png`, ..." without any mention syntax.
  */
 function formatUploadingContent(username, files, verb = "is uploading a file") {
     const names = (files || []).map(file => `\`${file.filename}\``).join(", ");
@@ -319,7 +319,7 @@ function buildUploadModal(loadingMessageId, guildId = null) {
         );
 }
 
-// MODAL SUBMISSIONS
+// modal submissions
 
 async function handleUploadModal(interaction) {
     if (interaction.guildId !== UPLOAD?.guildId) {
@@ -339,7 +339,7 @@ async function handleUploadModal(interaction) {
         const wikiKey = interaction.fields.getStringSelectValues("upload:wiki")[0];
         const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
         if (!wikiConfig) throw new UploadError("Please choose a valid wiki.");
-        // Membership is not enough: the wiki must still be enabled.
+        // membership isn't enough: the wiki must still be enabled.
         if (!getEnabledWikiKeys(UPLOAD?.guildId).includes(wikiKey)) {
             throw new UploadError("That wiki is no longer enabled in this server.");
         }
@@ -386,7 +386,7 @@ async function handleUploadModal(interaction) {
 
         files = dedupeFilenames(files);
 
-        // Now that the file names are known, show them on the public message.
+        // now that the file names are known, show them on the public message.
         await loadingMessage?.edit({
             content: formatUploadingContent(interaction.user.username, files),
             allowedMentions: { parse: [], repliedUser: false }
@@ -412,7 +412,7 @@ async function handleUploadModal(interaction) {
             guildId: interaction.guildId,
             wikiKey,
             targetWikiKeys,
-            // Bind the approval to the endpoints the requester previewed.
+            // bind the approval to the endpoints the requester previewed.
             targetEndpoints: Object.fromEntries(targetWikiKeys.map(key => [key, getServerWiki(UPLOAD?.guildId, key)?.apiEndpoint || null])),
             license,
             description,
@@ -487,9 +487,9 @@ function extractCategories(content) {
 }
 
 /**
- * Re-checks whether the pending files already exist on the target wikis and
+ * re-checks whether the pending files already exist on the target wikis and
  * rebuilds the wikitext for each wiki (keeping the categories of existing
- * file pages). Updates the pending record in place and returns the preview
+ * file pages). updates the pending record in place and returns the preview
  * extras.
  */
 async function refreshPendingFileState(pending) {
@@ -506,7 +506,7 @@ async function refreshPendingFileState(pending) {
 
     const fileExists = pending.targetWikiKeys.some(key => Object.keys(existingFileInfo[key] || {}).length > 0);
 
-    // When overwriting an existing file, keep its category lines and add the
+    // when overwriting an existing file, keep its category lines and add the
     // categories the requester asked for.
     const wikitextByWiki = {};
     for (const targetWikiKey of pending.targetWikiKeys) {
@@ -529,8 +529,8 @@ async function refreshPendingFileState(pending) {
     pending.fileExists = fileExists;
     pending.wikitextByWiki = wikitextByWiki;
 
-    // Check each file name against MediaWiki:Titleblacklist on every target
-    // wiki. A blocked name disables "Approve upload" in the preview.
+    // check each file name against MediaWiki:Titleblacklist on every target
+    // wiki. a blocked name disables "Approve upload" in the preview.
     const blacklistedFiles = new Set();
     for (const targetWikiKey of pending.targetWikiKeys) {
         for (const file of pending.files) {
@@ -607,7 +607,7 @@ async function handleModsSelect(interaction) {
     }
 }
 
-// RENAME
+// rename
 
 function buildRenameModal(pending) {
     const isSingleFile = pending.files.length === 1;
@@ -673,8 +673,8 @@ async function handleRenameModal(interaction) {
 }
 
 /**
- * Applies user-provided names (one per line) to the files. Returns null when
- * no names were provided. A `File:` prefix is stripped, and the original
+ * applies user-provided names (one per line) to the files. returns null when
+ * no names were provided. a `File:` prefix is stripped, and the original
  * extension is kept when the new name has none.
  */
 function renameFiles(files, raw) {
@@ -691,7 +691,7 @@ function renameFiles(files, raw) {
     }));
 }
 
-// CATEGORIES
+// categories
 
 function buildCategoriesModal(pending) {
     const categoriesInput = new TextInputBuilder()
@@ -746,7 +746,7 @@ async function handleCategoriesModal(interaction) {
 }
 
 /**
- * Parses "A, B, C" into ["A", "B", "C"]. Accepts values pasted as
+ * parses "A, B, C" into ["A", "B", "C"]. accepts values pasted as
  * "[[Category:A]]" too, and removes duplicates case-insensitively.
  */
 function parseCategories(raw) {
@@ -768,7 +768,7 @@ function parseCategories(raw) {
     return categories;
 }
 
-// APPROVAL BUTTONS
+// approval buttons
 
 async function handleUploadButton(interaction) {
     if (interaction.guildId !== UPLOAD?.guildId) {
@@ -855,7 +855,7 @@ async function handleUploadButton(interaction) {
             }).catch(() => {});
         }
 
-        // The wiki may have been disabled or removed since the preview.
+        // the wiki may have been disabled or removed since the preview.
         const catalogue = getServerWikis(UPLOAD?.guildId);
         const enabled = getEnabledWikiKeys(UPLOAD?.guildId);
         const unavailable = pending.targetWikiKeys.filter(key => !catalogue[key] || !enabled.includes(key));
@@ -866,7 +866,7 @@ async function handleUploadButton(interaction) {
             }).catch(() => {});
         }
 
-        // Or its endpoint changed, so the preview no longer shows the target.
+        // or its endpoint changed, so the preview no longer shows the target.
         const changed = pending.targetWikiKeys.filter(key =>
             pending.targetEndpoints && pending.targetEndpoints[key] !== undefined &&
             catalogue[key].apiEndpoint !== pending.targetEndpoints[key]
@@ -878,7 +878,7 @@ async function handleUploadButton(interaction) {
             }).catch(() => {});
         }
 
-        // Freeze the approved configuration for the upload worker.
+        // freeze the approved configuration for the upload worker.
         pending.approvedWikis = Object.fromEntries(
             pending.targetWikiKeys
                 .map(key => [key, catalogue[key]])
@@ -892,7 +892,7 @@ async function handleUploadButton(interaction) {
             `Uploading ${pending.files.length} file${pending.files.length === 1 ? "" : "s"} to ${pending.targetWikiKeys.length} wiki${pending.targetWikiKeys.length === 1 ? "" : "s"}...`
         )).catch(() => {});
 
-        // Show progress on the public message too (also picks up renames).
+        // show progress on the public message too (also picks up renames).
         await pending.loadingMessage?.edit({
             content: formatUploadingContent(pending.username, pending.files),
             allowedMentions: { parse: [], repliedUser: false }
@@ -983,7 +983,7 @@ async function buildApprovalPayload(pending, extra = {}) {
         lines.push("-# ⛔ One or more file names are blocked by MediaWiki:Titleblacklist. Rename them before approving.");
     }
 
-    // Only offer modifications when at least one file can actually be edited
+    // only offer modifications when at least one file can actually be edited
     // (GIFs, videos, audio and other non-image files are uploaded unchanged).
     const canModify = Boolean(sharp) && pending.files.some(isModifiableFile);
 
@@ -993,14 +993,14 @@ async function buildApprovalPayload(pending, extra = {}) {
         lines.push("-# Press **Approve upload** to upload.");
     }
 
-    // Build a Components v2 container: text display, media gallery, and action row.
+    // build a components v2 container: text display, media gallery, and action row.
     const container = new ContainerBuilder();
 
     const textContent = truncateText(lines.join("\n"), 1900);
     const textDisplay = new TextDisplayBuilder().setContent(textContent);
     container.addTextDisplayComponents(textDisplay);
 
-    // Preview the files. SVGs are rasterized to transparent WEBPs, and any
+    // preview the files. SVGs are rasterized to transparent WEBPs, and any
     // selected modifications are applied before rendering.
     const preview = await buildPreviewAttachments(pending);
     const previewFiles = preview.files;
@@ -1022,7 +1022,7 @@ async function buildApprovalPayload(pending, extra = {}) {
         container.addMediaGalleryComponents(mediaGallery);
     }
 
-    // Only offer modifications when at least one file can actually be edited
+    // only offer modifications when at least one file can actually be edited
     // (GIFs, videos, audio and other non-image files are uploaded unchanged).
     if (canModify) {
         const modsSelect = new StringSelectMenuBuilder()
@@ -1080,12 +1080,12 @@ async function buildPreviewAttachments(pending) {
 
     for (let index = 0; index < pending.files.length; index++) {
         const file = pending.files[index];
-        // GIFs keep their CDN URL so their animation still plays.
+        // GIFs keep their CDN url so their animation still plays.
         if (!isImageFile(file) || isGifFile(file)) continue;
 
         try {
             const fromSvg = isSvgFile(file);
-            // Rasterize SVGs at a higher density so the preview is crisp.
+            // rasterize SVGs at a higher density so the preview is crisp.
             const baseBuffer = fromSvg
                 ? await sharp(file.buffer, { density: 192 }).png().toBuffer()
                 : file.buffer;
@@ -1113,7 +1113,7 @@ async function buildPreviewAttachments(pending) {
     return { files, urlByFileIndex };
 }
 
-// WIKITEXT
+// wikitext
 
 function buildFileWikitext(user, description, license, categories = []) {
     const requestedBy = `@${user.username} (${user.id})`;
@@ -1129,7 +1129,7 @@ function buildFileWikitext(user, description, license, categories = []) {
     return `${wikitext}\n\n${categories.join("\n")}`;
 }
 
-// FILE PREPARATION
+// file preparation
 
 async function downloadAttachment(attachment, customFilename, budget = getMaxTotalBytes()) {
     if (!attachment?.url) {
@@ -1268,7 +1268,7 @@ function filenameFromUrl(rawUrl, contentDisposition) {
             const fromHeader = decodeURIComponent(dispositionMatch[1].replace(/"/g, "").trim());
             if (fromHeader) return fromHeader;
         } catch (err) {
-            // Fall through to the URL path.
+            // fall through to the URL path.
         }
     }
 
@@ -1310,14 +1310,14 @@ function isSvgMarkup(value) {
 }
 
 /**
- * Formats SVG markup with indentation. The URL field is single-line, so the
- * markup arrives on one line and is expanded here before it is uploaded.
+ * formats SVG markup with indentation. the URL field is single-line, so the
+ * markup arrives on one line and is expanded here before it's uploaded.
  */
 function formatSvg(markup) {
     const input = String(markup || "").replace(/\r\n?/g, "\n").trim();
     if (!input) return "";
 
-    // Split into tags and text, respecting quoted attribute values.
+    // split into tags and text, respecting quoted attribute values.
     const tokens = [];
     let text = "";
     let i = 0;
@@ -1374,7 +1374,7 @@ function formatSvg(markup) {
 }
 
 /**
- * Turns pasted SVG markup from the URL field into an uploadable SVG file.
+ * turns pasted SVG markup from the URL field into an uploadable SVG file.
  */
 function createSvgFileFromMarkup(markup, customFilename) {
     const formatted = formatSvg(markup);
@@ -1392,7 +1392,7 @@ function createSvgFileFromMarkup(markup, customFilename) {
 }
 
 /**
- * Whether image modifications can be offered for this file. SVGs are
+ * whether image modifications can be offered for this file. SVGs are
  * excluded, as are GIFs (animated), videos, audio and non-media files.
  */
 function isModifiableFile(file) {
@@ -1408,7 +1408,7 @@ function getTargetWikiKeys(wikiKey) {
     return [wikiKey];
 }
 
-// MEDIAWIKI CLIENT
+// mediawiki client
 
 const IMAGE_EXTENSIONS = new Set([
     ".avif", ".bmp", ".gif", ".heic", ".ico", ".jpeg", ".jpg",
@@ -1468,14 +1468,14 @@ class CookieJar {
 
 function getCredentials(wikiKey) {
     const suffix = String(wikiKey || "").toUpperCase().replace(/[^A-Z0-9]/g, "_");
-    // Credentials can be shared for the whole upload server with its ID as suffix.
+    // credentials can be shared for the whole upload server with its id as suffix.
     const guildSuffix = String(UPLOAD?.guildId || "").replace(/[^A-Z0-9]/g, "_");
-    // Custom wikis must have their own credential pair; the global one is only
+    // custom wikis must have their own credential pair; the global one is only
     // for the deployment's built-in wikis.
     const isCustom = Boolean(getCustomWikis(UPLOAD?.guildId)?.[wikiKey]);
 
-    // Username and password always come from the same tier. An incomplete tier
-    // is skipped and the next one is tried. The server-ID pair is an explicit
+    // username and password always come from the same tier. an incomplete tier
+    // is skipped and the next one is tried. the server-id pair is an explicit
     // per-server binding, while the global pair is only for the deployment's
     // own wikis, never for custom endpoints.
     const tiers = [
@@ -1534,7 +1534,7 @@ async function loginToWiki(wikiKey, wikiConfig) {
     if (!credentials.username || !credentials.password) {
         throw new UploadError(`Upload credentials are missing for ${wikiConfig.name}.`);
     }
-    // Credentials and cookies must never travel over plain HTTP.
+    // credentials and cookies must never travel over plain HTTP.
     try {
         if (new URL(wikiConfig.apiEndpoint).protocol !== "https:") {
             throw new UploadError(`Logging in to ${wikiConfig.name} is only allowed over HTTPS.`);
@@ -1562,8 +1562,8 @@ function getSessionTtlMs() {
 const TITLEBLACKLIST_TTL_MS = 10 * 60 * 1000;
 
 async function getWikiSession(wikiKey, wikiConfig, force = false) {
-    // Sessions are scoped to the endpoint they were created for, so changing a
-    // wiki's API endpoint never reuses an old login.
+    // sessions are scoped to the endpoint they were created for, so changing a
+    // wiki's api endpoint never reuses an old login.
     const cacheKey = `${wikiKey}@${wikiConfig?.apiEndpoint || ""}`;
     const cached = sessionCache.get(cacheKey);
     if (!force && cached && Date.now() - cached.createdAt < getSessionTtlMs()) {
@@ -1575,8 +1575,8 @@ async function getWikiSession(wikiKey, wikiConfig, force = false) {
 }
 
 /**
- * Parses MediaWiki:Titleblacklist (and whitelist) text into RegExp objects.
- * Each non-comment line is a rule; rules may be wrapped in /.../ with flags.
+ * parses MediaWiki:Titleblacklist (and whitelist) text into RegExp objects.
+ * each non-comment line is a rule; rules may be wrapped in /.../ with flags.
  */
 function parseTitleBlacklistLines(text) {
     const regexes = [];
@@ -1602,15 +1602,15 @@ function parseTitleBlacklistLines(text) {
 }
 
 /**
- * Fetches MediaWiki:Titleblacklist and MediaWiki:Titleblacklistwhitelist for a
- * wiki, cached per wiki key. Fails open (empty lists) on error.
+ * fetches MediaWiki:Titleblacklist and MediaWiki:Titleblacklistwhitelist for a
+ * wiki, cached per wiki key. fails open (empty lists) on error.
  */
 async function fetchTitleBlacklist(wikiKey) {
     const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
     if (!wikiConfig) return { blacklist: [], whitelist: [] };
 
     const now = Date.now();
-    // Cached per endpoint, so a replaced wiki cannot reuse the old rules.
+    // cached per endpoint, so a replaced wiki can't reuse the old rules.
     const cacheKey = wikiConfig.apiEndpoint;
     const cached = titleBlacklistCache.get(cacheKey);
     if (cached && now - cached.fetchedAt < TITLEBLACKLIST_TTL_MS) return cached;
@@ -1638,7 +1638,7 @@ async function fetchTitleBlacklist(wikiKey) {
 }
 
 /**
- * Whether a full page title (e.g. "File:foo.png") is blocked by the wiki's
+ * whether a full page title (e.g. "File:foo.png") is blocked by the wiki's
  * title blacklist, unless it also matches the whitelist.
  */
 async function isTitleBlacklisted(wikiKey, title) {
@@ -1729,7 +1729,7 @@ async function getWikiFileUrl(wikiKey, filename) {
     return page.imageinfo[0].url;
 }
 
-// IMAGE MODIFICATIONS (sharp)
+// image modifications (sharp)
 
 async function applyModifications(file, modifications) {
     if (!modifications.length || !isImageFile(file) || isSvgFile(file)) return file;
@@ -1783,7 +1783,7 @@ function dedupeFilenames(files) {
     });
 }
 
-// UPLOAD RUNNER
+// upload runner
 
 async function processAndUpload(pending) {
     const prepared = [];
@@ -1796,7 +1796,7 @@ async function processAndUpload(pending) {
     }
     const results = [];
     for (const wikiKey of pending.targetWikiKeys) {
-        // Use the wiki config approved with the preview, not the current one.
+        // use the wiki config approved with the preview, not the current one.
         const wikiConfig = pending.approvedWikis?.[wikiKey] || getServerWiki(UPLOAD?.guildId, wikiKey);
         if (!wikiConfig) continue;
         for (const item of prepared) {
@@ -1818,9 +1818,9 @@ async function processAndUpload(pending) {
 }
 
 /**
- * Builds action rows of link buttons for successful uploads, grouped into one
+ * builds action rows of link buttons for successful uploads, grouped into one
  * container — no images, like the multi-page results in interactions.js.
- * Max 5 buttons per row, max 25 buttons.
+ * max 5 buttons per row, max 25 buttons.
  */
 function buildUploadResultButtonRows(results) {
     const rows = [];
@@ -1843,10 +1843,10 @@ function buildUploadResultButtonRows(results) {
 }
 
 async function sendUploadResults(interaction, pending, results) {
-    // Successful uploads, deduped by filename.
+    // successful uploads, deduped by filename.
     const okResults = results.filter(result => result.ok && result.filename && result.pageUrl);
 
-    // Unique successful uploads (by filename).
+    // unique successful uploads (by filename).
     const uniqueOk = [];
     const seenFilenames = new Set();
     for (const result of okResults) {
@@ -1861,7 +1861,7 @@ async function sendUploadResults(interaction, pending, results) {
     let message = null;
     if (pending.loadingMessage) {
         if (uniqueOk.length > 1) {
-            // Group multiple successful uploads into one container: header +
+            // group multiple successful uploads into one container: header +
             // link buttons only, no images.
             const container = new ContainerBuilder();
             container.addTextDisplayComponents(header);
@@ -1887,7 +1887,7 @@ async function sendUploadResults(interaction, pending, results) {
             const wikiConfig = getServerWiki(UPLOAD?.guildId, result.wikiKey);
             if (wikiConfig) {
                 try {
-                    // Resolve the direct file URL for the media gallery preview.
+                    // resolve the direct file URL for the media gallery preview.
                     const url = await getWikiFileUrl(result.wikiKey, result.filename);
                     const mime = (result.file && result.file.mime) || "";
                     const title = `File:${result.filename}`;
@@ -1903,7 +1903,7 @@ async function sendUploadResults(interaction, pending, results) {
             }
         }
 
-        // If the loading message could not be edited (or nothing built),
+        // if the loading message couldn't be edited (or nothing built),
         // fall back to the ephemeral reply with the results summary.
         if (!message) {
             const lines = ["## Upload results"];
@@ -1947,7 +1947,7 @@ function buildNoticePayload(text) {
     };
 }
 
-// PENDING REQUESTS
+// pending requests
 
 function storePending(pending) {
     pendingUploads.set(pending.id, pending);
@@ -1968,7 +1968,7 @@ function canManagePending(interaction, pending) {
     return interaction.user.id === pending.userId;
 }
 
-// HELPERS
+// helpers
 
 function getApprovalTtlMs() {
     return getUploadConfig().pendingTtlMs ?? 15 * 60 * 1000;

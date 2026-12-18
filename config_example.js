@@ -1,9 +1,9 @@
-// @deprecated Servers are configured with /setup now. Copy this file to
+// @deprecated servers are configured with /panel now. copy this file to
 // config.js only when self-hosting and you want deployment-level defaults.
-// --- WIKI CONFIGURATION ---
+// --- wiki configuration ---
 const BOT_NAME = "";
 
-// Wiki presets. Each entry is one wiki the bot can talk to.
+// wiki presets. each entry is one wiki the bot can talk to.
 const WIKIS = {
     "example-wiki": {
         name: "Example Wiki",
@@ -18,8 +18,8 @@ const WIKIS = {
 // optional: map channel or category IDs to a wiki.
 const WIKI_MAP = undefined;
 
-// Enable or disable slash commands globally. Servers can override individual
-// commands with editMe below or with /setup.
+// enable or disable slash commands globally. servers can override individual
+// commands with editMe below or with /panel.
 const COMMANDS = {
     speedrun: true,
     contribs: true,
@@ -28,11 +28,11 @@ const COMMANDS = {
     user: true,
     random: true,
     cosmetic: true,
-    setup: true,
+    panel: true,
     upload: true
 };
 
-// Background features. Servers can override these with editMe or /setup.
+// background features. servers can override these with editMe or /panel.
 const FEATURES = {
     inlineText: true,
     visitTracker: false,
@@ -44,10 +44,10 @@ const FEATURES = {
     contributionScores: true
 };
 
-// User IDs allowed to use /setup even without Manage Server.
+// user ids allowed to use /panel even without Manage Server.
 const ADMIN_USER_IDS = ["538674236127182866"];
 
-// /setup settings are stored in data/server-config.json and backed up to
+// /panel settings are stored in data/server-config.json and backed up to
 // backups/ on startup and every intervalMs (12 hours by default).
 const CONFIG_BACKUP = {
     intervalMs: 12 * 60 * 60 * 1000,
@@ -55,8 +55,8 @@ const CONFIG_BACKUP = {
     retention: 30
 };
 
-// Per-server configuration, keyed by Discord server ID. `default` applies to
-// every server. Values saved with /setup override this object.
+// per-server configuration, keyed by discord server id. `default` applies to
+// every server. values saved with /panel override this object.
 const editMe = {
     default: {
         name: "",     // bot nickname in the server
@@ -65,7 +65,7 @@ const editMe = {
         banner: "",   // server banner image URL
         defaultWiki: null, // wiki preset used when nothing else matches
         wikis: null,       // enabled wiki presets (null = all)
-        customWikis: {},   // extra wiki presets added with /setup
+        customWikis: {},   // extra wiki presets added with /panel
         wikiMap: null,     // channel ID -> wiki key (null = use WIKI_MAP)
         commands: {},      // { commandName: true/false }
         features: {},      // { featureName: true/false }
@@ -96,8 +96,8 @@ const COSMETIC = {
     guildId: "996487363624710356"
 };
 
-// Roblox tracker. `distribution` maps a Discord channel to one or more Roblox
-// universe IDs; entries may be objects with `ping: false` or a `frequency`.
+// roblox tracker. `distribution` maps a discord channel to one or more roblox
+// universe ids; entries may be objects with `ping: false` or a `frequency`.
 const TRACKER = {
     guildId: "996487363624710356",
     roleId: "DISCORD_ROLE_ID",
@@ -110,7 +110,7 @@ const TRACKER = {
     intervalMs: 3 * 60 * 1000
 };
 
-// Roblox experience-event tracker.
+// roblox experience-event tracker.
 const EVENT_TRACKER = {
     enabled: true,
     visibility: "public",
@@ -122,18 +122,18 @@ const EVENT_TRACKER = {
     requestStaggerMs: 750
 };
 
-// Deletion-candidate watcher (fih). Set the channel to "" to disable it.
+// deletion-candidate watcher (fih). set the channel to "" to disable it.
 const DELETION_CHANNEL_ID = "";
 const DELETION_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const DELETION_ROLE_PING = "";
 const DELETION_WIKI = "example-wiki";
 
-// Talk-page watcher (fih). Set the channel to "" to disable it.
+// talk-page watcher (fih). set the channel to "" to disable it.
 const TALK_CHANNEL_ID = "";
 const TALK_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const TALK_WIKI = "example-wiki";
 
-// Enable or disable inline wiki syntax such as [[Page]] and {{Template}}.
+// enable or disable inline wiki syntax such as [[Page]] and {{Template}}.
 const INLINE_TEXT = true;
 
 const EMOJIS = {

@@ -4,7 +4,7 @@ const REPOSITORY_URL = "https://github.com/conecorpwiki/wikiguy";
 
 let cached = null;
 
-// Commit the running code was checked out from (cached once).
+// commit the running code was checked out from (cached once).
 function getVersion() {
     if (cached) return cached;
     try {
@@ -17,7 +17,7 @@ function getVersion() {
             return cached;
         }
     } catch {
-        // Not a git checkout: fall through.
+        // not a git checkout: fall through.
     }
     cached = { short: "unknown", full: null, url: null };
     return cached;

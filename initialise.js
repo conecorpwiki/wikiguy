@@ -43,8 +43,8 @@ const { setDiscordBotName } = require("./bot/name.js");
 
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 
-// -------------------- UTILITIES --------------------
-// Wiki presets and prefixes are resolved per server, because /admin can add
+// -------------------- utilities --------------------
+// wiki presets and prefixes are resolved per server, because /admin can add
 // custom wiki presets to a single server.
 function getServerWikisAndPrefixes(guildId) {
     const wikis = getServerWikis(guildId);
@@ -55,7 +55,7 @@ function getServerWikisAndPrefixes(guildId) {
     return { wikis, prefixMap };
 }
 
-// -------------------- CLIENT SETUP --------------------
+// -------------------- client setup --------------------
 const client = new Client({
     intents: [
         GatewayIntentBits.Guilds,
@@ -73,16 +73,16 @@ client.once("ready", async () => {
     setDiscordBotName(client.user.username);
     startStatusRotation(client);
 
-    // Bring back archived settings before anything reads the configuration.
+    // bring back archived settings before anything reads the configuration.
     for (const guild of client.guilds.cache.values()) {
         if (restoreServerConfig(guild.id)) {
             console.log(`Restored archived settings for ${guild.name || guild.id}.`);
         }
     }
 
-    // Capture whatever Discord still has after a redeploy before commands are
-    // registered, because capturing can mark a server as configured. The
-    // profile itself is not re-applied on startup: Discord already keeps it,
+    // capture whatever discord still has after a redeploy before commands are
+    // registered, because capturing can mark a server as configured. the
+    // profile itself isn't re-applied on startup: discord already keeps it,
     // and re-uploading avatars hits the avatar rate limit.
     for (const guild of client.guilds.cache.values()) {
         captureServerProfile(guild);
@@ -94,8 +94,8 @@ client.once("ready", async () => {
 
     try {
         console.log("Registering slash commands...");
-        // The global copy is for DMs/private channels only. Every server gets
-        // its own registration, so disabled commands simply do not exist there.
+        // the global copy is for dms/private channels only. every server gets
+        // its own registration, so disabled commands simply don't exist there.
         await client.application.commands.set(buildDmCommands());
         for (const guild of client.guilds.cache.values()) {
             await syncGuildCommands(guild).catch(err =>
@@ -116,7 +116,7 @@ client.on("guildCreate", async guild => {
     let adminCommandId = null;
     try {
         const registered = await syncGuildCommands(guild);
-        adminCommandId = registered?.find?.(command => command.name === "setup")?.id || null;
+        adminCommandId = registered?.find?.(command => command.name === "panel")?.id || null;
     } catch (err) {
         console.error(`Failed to register commands in ${guild.name}:`, err);
     }
@@ -125,21 +125,21 @@ client.on("guildCreate", async guild => {
         console.warn(`Failed to apply server profile in ${guild.name}:`, err.message)
     );
 
-    // DM whoever added the bot a short welcome (or refresh the previous one).
+    // dm whoever added the bot a short welcome (or refresh the previous one).
     sendIntroMessage(client, guild, adminCommandId).catch(err =>
         console.warn(`Failed to send the intro message for ${guild.name}:`, err.message)
     );
 });
 
 client.on("guildDelete", guild => {
-    // A Discord outage marks the guild unavailable; it was not removed.
+    // a discord outage marks the guild unavailable; it wasn't removed.
     if ("available" in guild && !guild.available) return;
     if (archiveServerConfig(guild.id)) {
         console.log(`Archived saved settings for ${guild.name || guild.id}.`);
     }
 });
 
-// Events
+// events
 function isUnknownMessageError(error) {
     return error?.code === 10008 || error?.rawError?.code === 10008;
 }
@@ -148,14 +148,14 @@ function getWikiAndPageFromMatch(match, channel) {
     const isTemplate = match[2] !== undefined;
     const prefix = match[1] || match[3];
     const matchedRaw = (match[2] || match[4]).trim();
-    // A leading colon means "main namespace" in wikitext ({{:Page}}, [[:Page]]).
+    // a leading colon means "main namespace" in wikitext ({{:Page}}, [[:Page]]).
     const escapeDefaultNamespace = matchedRaw.startsWith(":");
     const matchedPageName = escapeDefaultNamespace ? matchedRaw.slice(1).trim() : matchedRaw;
     let rawPageName = matchedPageName;
 
-    // The channel's wiki is also the source wiki for resolving unknown
-    // interwiki prefixes. Keep this lookup available for both unprefixed
-    // pages and prefixes that are not configured in config.js.
+    // the channel's wiki is also the source wiki for resolving unknown
+    // interwiki prefixes. keep this lookup available for both unprefixed
+    // pages and prefixes that aren't configured in config.js.
     const channelAndCategoryIds = [
         channel?.id,
         channel?.parentId,
@@ -163,13 +163,13 @@ function getWikiAndPageFromMatch(match, channel) {
         channel?.parent?.parentId,
         channel?.parent?.parent?.id
     ].filter(Boolean).map(String);
-    // Keep message handling alive if an older/misconfigured deployment has
-    // no WIKI_MAP export yet. The default wiki still handles the message.
+    // keep message handling alive if an older/misconfigured deployment has
+    // no WIKI_MAP export yet. the default wiki still handles the message.
     const wikiMap = getServerWikiMap(channel?.guildId);
     const { wikis: serverWikis, prefixMap } = getServerWikisAndPrefixes(channel?.guildId);
     const configuredId = channelAndCategoryIds.find(id => wikiMap[id]);
     const mappedWikiKey = configuredId ? wikiMap[configuredId] : null;
-    // A channel mapping only counts when its wiki is enabled in this server.
+    // a channel mapping only counts when its wiki is enabled in this server.
     const defaultWikiKey = (mappedWikiKey && isWikiEnabled(channel?.guildId, mappedWikiKey) ? mappedWikiKey : null)
         || getDefaultWikiKey(channel?.guildId)
         || Object.keys(serverWikis)[0];
@@ -177,11 +177,11 @@ function getWikiAndPageFromMatch(match, channel) {
 
     let wikiConfig = null;
     if (prefix) {
-        // Explicit prefixes override the wiki configured for this channel.
+        // explicit prefixes override the wiki configured for this channel.
         wikiConfig = serverWikis[prefixMap[prefix.toLowerCase()]];
-        // Unknown prefixes may be MediaWiki interwiki prefixes. Keep the
+        // unknown prefixes may be mediawiki interwiki prefixes. keep the
         // original prefix in the page name until handleUserRequest confirms
-        // it through the source wiki's interwiki map. This also preserves
+        // it through the source wiki's interwiki map. this also preserves
         // ordinary local namespaces such as [[File:...]].
         if (!wikiConfig) {
             rawPageName = `${prefix}:${matchedPageName}`;
@@ -198,7 +198,7 @@ function getWikiAndPageFromMatch(match, channel) {
         rawPageName = "Template:" + rawPageName.slice(2).trim();
     }
 
-    // Template embeds default to the Template: namespace, like wikitext.
+    // template embeds default to the Template: namespace, like wikitext.
     // {{:this}} (or an explicit namespace such as {{Help:this}}) opts out.
     if (isTemplate && !escapeDefaultNamespace && !rawPageName.includes(":")) {
         rawPageName = `Template:${rawPageName}`;
@@ -245,8 +245,8 @@ client.on("messageCreate", async (message) => {
             }
         }
     } catch (err) {
-        // A user can delete the source message while the wiki request is in
-        // flight. Discord then rejects the eventual reply with 10008.
+        // a user can delete the source message while the wiki request is in
+        // flight. discord then rejects the eventual reply with 10008.
         if (!isUnknownMessageError(err)) {
             console.error("Error handling message:", err);
         }
@@ -315,7 +315,7 @@ client.on("messageReactionAdd", async (reaction, user) => {
     const emoji = reaction.emoji.name?.toLowerCase();
     if (emoji === "🗑️" || emoji === "wastebucket") {
         const message = reaction.message;
-        // Do not let an incomplete partial payload bypass the bot-message check.
+        // don't let an incomplete partial payload bypass the bot-message check.
         if (!message.author?.id || message.author.id !== client.user.id) return;
 
         let originalAuthorId = botToAuthorMap.get(message.id);
@@ -325,7 +325,7 @@ client.on("messageReactionAdd", async (reaction, user) => {
             try {
                 const referencedMsg = await message.channel.messages.fetch(message.reference.messageId);
                 originalAuthorId = referencedMsg.author?.id;
-                // Cache it for next time
+                // cache it for next time
                 if (originalAuthorId) {
                     botToAuthorMap.set(message.id, originalAuthorId);
                     pruneMap(botToAuthorMap);
@@ -361,7 +361,7 @@ client.on("interactionCreate", interaction => {
     });
 });
 
-// The trackers share this client and register their own ready/interval handlers.
+// the trackers share this client and register their own ready/interval handlers.
 startTracker(client);
 startEventTracker(client);
 
