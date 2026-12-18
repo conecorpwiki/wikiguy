@@ -711,6 +711,39 @@ function buildUserEmbed(profile, wikiConfig, discordId = null) {
         container.addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
     }
 
+    // Socials from the wiki's user profile extension, as icon-only link buttons.
+    const socials = profile.socials || {};
+    const socialValue = key => {
+        const value = socials[key];
+        return typeof value === "string" && value.trim() ? value.trim() : null;
+    };
+    const socialButtons = [];
+
+    const twitter = socialValue("profile-twitter");
+    if (twitter) {
+        socialButtons.push(new ButtonBuilder()
+            .setStyle(ButtonStyle.Link)
+            .setURL(`https://x.com/${twitter.replace(/^@/, "")}`)
+            .setEmoji({ id: "1583581037743833088", name: "twitter" }));
+    }
+    const roblox = socialValue("profile-roblox");
+    if (roblox) {
+        socialButtons.push(new ButtonBuilder()
+            .setStyle(ButtonStyle.Link)
+            .setURL(`https://www.roblox.com/users/profile?username=${encodeURIComponent(roblox)}`)
+            .setEmoji({ id: "1583581040499232901", name: "roblox" }));
+    }
+    const youtube = socialValue("profile-youtube");
+    if (youtube) {
+        socialButtons.push(new ButtonBuilder()
+            .setStyle(ButtonStyle.Link)
+            .setURL(youtube.startsWith("@") ? `https://www.youtube.com/${youtube}` : `https://www.youtube.com/@${youtube}`)
+            .setEmoji({ id: "1583581380535787620", name: "youtube" }));
+    }
+    if (socialButtons.length > 0) {
+        container.addActionRowComponents(new ActionRowBuilder().addComponents(socialButtons.slice(0, 5)));
+    }
+
     const row = new ActionRowBuilder();
     const button = new ButtonBuilder()
         .setLabel(`User:${profile.username}`.slice(0, 80))
@@ -1366,6 +1399,7 @@ module.exports = {
     handleInteraction,
     handleUserRequest,
     buildPageEmbed,
+    buildUserEmbed,
     handleMultiplePageRequests,
     responseMap,
     botToAuthorMap,
