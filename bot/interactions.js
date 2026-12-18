@@ -988,6 +988,11 @@ async function handleInteraction(interaction) {
         const [, , universeId, placeId] = interaction.customId.split(':');
         const selectedPlaceId = interaction.values[0];
         if (!/^\d+$/.test(universeId || '') || !/^\d+$/.test(placeId || '') || !/^\d+$/.test(selectedPlaceId || '')) return;
+        // only the user who ran /game may change the card.
+        const authorId = botToAuthorMap.get(interaction.message?.id);
+        if (authorId && interaction.user.id !== authorId) {
+            return interaction.reply({ content: "You don't have permission to do this action", flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
         try {
             await interaction.deferUpdate();
             const [places, iconUrl] = await Promise.all([
@@ -1008,6 +1013,11 @@ async function handleInteraction(interaction) {
     if (interaction.isButton() && interaction.customId.startsWith('game:back:')) {
         const placeId = interaction.customId.split(':')[2];
         if (!/^\d+$/.test(placeId || '')) return;
+        // only the user who ran /game may change the card.
+        const authorId = botToAuthorMap.get(interaction.message?.id);
+        if (authorId && interaction.user.id !== authorId) {
+            return interaction.reply({ content: "You don't have permission to do this action", flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
         try {
             await interaction.deferUpdate();
             const game = await fetchRobloxGame(placeId);
