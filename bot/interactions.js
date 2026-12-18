@@ -256,8 +256,8 @@ async function getCategoryChoices(wikiConfig, prefix) {
                 name: String(category.name ?? category.category ?? category["*"] ?? ""),
                 size: category.size
             }))
-            .filter(category => category.name && (category.size === undefined || Number(category.size) > 0))
-            .map(category => ({ name: category.name.slice(0, 100), value: category.name }));
+            .filter(category => category.name && category.name.length <= 100 && (category.size === undefined || Number(category.size) > 0))
+            .map(category => ({ name: category.name, value: category.name }));
     } catch (err) {
         console.warn("Failed to fetch categories:", err.message);
         return [];
@@ -844,7 +844,8 @@ async function handleUserRequest(wikiConfig, rawPageName, messageOrInteraction, 
         }
 
         const requestedPageName = String(rawPageName).trim().toLowerCase();
-        const randomInCategory = requestedPageName.match(/^special:randomincategory\/(.+)$/);
+        // Match the prefix case-insensitively but keep the category's case.
+        const randomInCategory = String(rawPageName).trim().match(/^special:randomincategory\/(.+)$/i);
         if (randomInCategory) {
             const category = randomInCategory[1].trim().replace(/_/g, " ");
             const member = await getRandomCategoryMember(category, wikiConfig);
@@ -1012,7 +1013,7 @@ async function handleInteraction(interaction) {
 
         // /random category autocomplete lists categories that have members.
         if (focused.name === 'category') {
-            const wikiConfig = getServerWiki(interaction.guildId, getInteractionWikiKey(interaction, true));
+            const wikiConfig = resolveWikiConfig(interaction, true);
             if (!wikiConfig) return interaction.respond([]).catch(() => {});
             return interaction.respond(await getCategoryChoices(wikiConfig, focused.value)).catch(() => {});
         }

@@ -126,6 +126,7 @@ function loadState() {
             const messages = Array.isArray(parsed.messages)
                 ? parsed.messages.map(message => ({
                     id: String(message?.id || ""),
+                    channelId: message?.channelId ? String(message.channelId) : null,
                     units: Array.isArray(message?.units)
                         ? message.units.map(unit => ({
                             title: String(unit?.title || ""),
@@ -437,7 +438,7 @@ function chunkItems(header, items) {
 // Wraps the lines/links of candidates that disappeared from the category in
 // ||~~...~~|| by editing the previously sent messages. Returns the messages
 // that still have unstruck units (fully struck ones are dropped from tracking).
-async function strikeDeletedCandidates(target, messages, currentMemberSet) {
+async function strikeDeletedCandidates(target, messages, currentMemberSet, client) {
     const updated = [];
 
     for (const message of messages) {
@@ -450,8 +451,16 @@ async function strikeDeletedCandidates(target, messages, currentMemberSet) {
         }
 
         try {
-            const fetched = await target.messages.fetch(message.id);
+            // Edit the message where it actually lives, not wherever the
+            // watcher points now.
+            let channel = target;
+            if (message.channelId && message.channelId !== target.id && client) {
+                channel = await client.channels.fetch(message.channelId).catch(() => target);
+            }
+
+            const fetched = await channel.messages.fetch(message.id);
             if (!fetched) throw new Error("message not found");
+            message.channelId = channel.id;
 
             let content = fetched.content;
             for (const unit of pending) {
@@ -477,8 +486,14 @@ async function strikeDeletedCandidates(target, messages, currentMemberSet) {
 
             if (content !== fetched.content) await fetched.edit(content);
         } catch (err) {
-            console.warn(`deletionWatch: could not edit message ${message.id}, dropping it from tracking:`, err.message);
-            units.forEach(unit => { unit.struck = true; });
+            if (err.code === 10008) {
+                // The message is gone for good.
+                console.warn(`deletionWatch: message ${message.id} no longer exists, dropping it from tracking.`);
+                units.forEach(unit => { unit.struck = true; });
+            } else {
+                // Transient failure: keep the record so the edit is retried.
+                console.warn(`deletionWatch: could not edit message ${message.id}, will retry:`, err.message);
+            }
         }
 
         if (units.some(unit => !unit.struck)) updated.push(message);
@@ -570,7 +585,7 @@ async function checkForNewCandidates(client) {
             return;
         }
         if (resolved.target?.isTextBased?.()) {
-            trackedMessages = await strikeDeletedCandidates(resolved.target, trackedMessages, currentMemberSet);
+            trackedMessages = await strikeDeletedCandidates(resolved.target, trackedMessages, currentMemberSet, client);
             if (wantsAllDeleted) {
                 try {
                     await resolved.target.send({
@@ -610,13 +625,13 @@ async function checkForNewCandidates(client) {
     // Strike through deleted candidates in the previously sent messages first,
     // so edits land before the new announcement.
     if (hasPendingStrike) {
-        trackedMessages = await strikeDeletedCandidates(target, trackedMessages, currentMemberSet);
+        trackedMessages = await strikeDeletedCandidates(target, trackedMessages, currentMemberSet, client);
     }
 
     for (const chunk of chunkItems(buildHeader(rolePing), items)) {
         try {
             const message = await target.send({ content: chunk.content, allowedMentions, ...sendOptions });
-            if (message?.id) trackedMessages.push({ id: message.id, units: chunk.units });
+            if (message?.id) trackedMessages.push({ id: message.id, channelId: message.channelId, units: chunk.units });
         } catch (err) {
             console.error("deletionWatch: failed to send message:", err.message);
         }
@@ -628,7 +643,7 @@ async function checkForNewCandidates(client) {
     for (const staleMessage of buildStaleReminderMessages(staleMembers, wikiConfig)) {
         try {
             const message = await target.send({ content: staleMessage.text, allowedMentions: { parse: [] } });
-            if (message?.id) trackedMessages.push({ id: message.id, units: staleMessage.units });
+            if (message?.id) trackedMessages.push({ id: message.id, channelId: message.channelId, units: staleMessage.units });
         } catch (err) {
             console.error("deletionWatch: failed to send stale reminder:", err.message);
         }

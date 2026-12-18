@@ -7,7 +7,7 @@ const {
 } = require("../config.js");
 const { fetch, assertJsonResponse } = require("../functions/utils.js");
 const { getBotUserAgent } = require("./name.js");
-const { getServerFeature, getEnabledWikiKeys, getDefaultWikiKey, getServerWiki, getServerWikis, getCustomWikis, getUploadConfig } = require("../functions/serverConfig.js");
+const { getServerFeature, getServerCommandEnabled, getEnabledWikiKeys, getDefaultWikiKey, getServerWiki, getServerWikis, getCustomWikis, getUploadConfig } = require("../functions/serverConfig.js");
 
 const {
     ActionRowBuilder,
@@ -154,6 +154,14 @@ async function handleUploadInteraction(interaction) {
 
 async function handleUploadCommand(interaction) {
     if (interaction.guildId !== UPLOAD?.guildId) {
+        return interaction.reply({
+            content: "This command is not available in this server.",
+            flags: MessageFlags.Ephemeral
+        }).catch(() => {});
+    }
+
+    // A stale registration can still invoke it after the command was disabled.
+    if (!getServerCommandEnabled(interaction.guildId, "upload")) {
         return interaction.reply({
             content: "This command is not available in this server.",
             flags: MessageFlags.Ephemeral
@@ -331,6 +339,10 @@ async function handleUploadModal(interaction) {
         const wikiKey = interaction.fields.getStringSelectValues("upload:wiki")[0];
         const wikiConfig = getServerWiki(UPLOAD?.guildId, wikiKey);
         if (!wikiConfig) throw new UploadError("Please choose a valid wiki.");
+        // Membership is not enough: the wiki must still be enabled.
+        if (!getEnabledWikiKeys(UPLOAD?.guildId).includes(wikiKey)) {
+            throw new UploadError("That wiki is no longer enabled in this server.");
+        }
 
         const uploadedFiles = interaction.fields.getUploadedFiles("upload:files") || new Map();
         const imageUrl = (interaction.fields.getTextInputValue("upload:url") || "").trim();
@@ -845,7 +857,8 @@ async function handleUploadButton(interaction) {
 
         // The wiki may have been disabled or removed since the preview.
         const catalogue = getServerWikis(UPLOAD?.guildId);
-        const unavailable = pending.targetWikiKeys.filter(key => !catalogue[key]);
+        const enabled = getEnabledWikiKeys(UPLOAD?.guildId);
+        const unavailable = pending.targetWikiKeys.filter(key => !catalogue[key] || !enabled.includes(key));
         if (unavailable.length > 0) {
             return interaction.reply({
                 content: `Cannot upload: ${unavailable.map(key => `\`${key}\``).join(", ")} is no longer available in this server. Run /upload again.`,

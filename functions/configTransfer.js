@@ -49,13 +49,15 @@ function checksum(body) {
 
 // Empty arrays that are a real choice (e.g. no games selected) must survive.
 const MEANINGFUL_EMPTY_ARRAYS = new Set([
-    "speedrunGames", "speedrunPresets", "hiddenGroups", "interwikiRoles", "interwikiUsers", "talkWikis"
+    "speedrunGames", "speedrunPresets", "hiddenGroups", "interwikiRoles", "interwikiUsers", "talkWikis", "removedWikis"
 ]);
 
 function compactConfig(config) {
     const out = {};
     for (const [key, short] of Object.entries(SHORT_KEYS)) {
-        const value = config?.[key];
+        // Older saves stored null for "everyone"; export it as an explicit list.
+        let value = config?.[key];
+        if (value === null && ["interwikiRoles", "interwikiUsers"].includes(key)) value = [];
         if (value === undefined || value === null || value === "") continue;
         if (Array.isArray(value) && value.length === 0 && !MEANINGFUL_EMPTY_ARRAYS.has(key)) continue;
         if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
@@ -204,7 +206,8 @@ function sanitizeConfig(raw) {
     }
 
     for (const key of ["trackerRoleId", "deletionChannelId", "talkChannelId", "speedrunEmoji", "contribsEmoji"]) {
-        if (ID_PATTERN.test(String(raw[key] || ""))) out[key] = String(raw[key]);
+        // Require a string: JSON numbers lose precision before this point.
+        if (typeof raw[key] === "string" && ID_PATTERN.test(raw[key])) out[key] = raw[key];
     }
 
     if (typeof raw.cosmeticWiki === "string" && KEY_PATTERN.test(raw.cosmeticWiki)) {
@@ -235,15 +238,16 @@ function sanitizeConfig(raw) {
         out.hiddenGroups = [...new Set(raw.hiddenGroups.filter(group => typeof group === "string" && SETTING_PATTERN.test(group)))].slice(0, 50);
     }
     if (Array.isArray(raw.interwikiPermissions)) {
-        out.interwikiPermissions = [...new Set(raw.interwikiPermissions.filter(id => ID_PATTERN.test(String(id))))].slice(0, 25);
+        out.interwikiPermissions = [...new Set(raw.interwikiPermissions.filter(id => typeof id === "string" && ID_PATTERN.test(id)))].slice(0, 25);
     }
     for (const key of ["interwikiRoles", "interwikiUsers"]) {
         const value = raw[key];
         if (value === undefined) continue;
         if (!Array.isArray(value)) throw new Error(`${key} must be a list of Discord IDs.`);
-        const ids = [...new Set(value.map(String))];
-        const invalid = ids.find(id => !ID_PATTERN.test(id));
-        if (invalid !== undefined) throw new Error(`${key} contains an invalid ID: \`${invalid.slice(0, 40)}\`.`);
+        // Require strings: numbers lose precision before this point.
+        const ids = [...new Set(value)];
+        const invalid = ids.find(id => typeof id !== "string" || !ID_PATTERN.test(id));
+        if (invalid !== undefined) throw new Error(`${key} contains an invalid ID: \`${String(invalid).slice(0, 40)}\`.`);
         // An explicitly empty list is a valid policy.
         out[key] = ids.slice(0, 25);
     }
@@ -261,6 +265,14 @@ function sanitizeConfig(raw) {
                         return {
                             universeId,
                             ...(entry.ping === false ? { ping: false } : {}),
+                            ...(entry.updateSet === false ? { updateSet: false } : {}),
+                            ...(entry.updateSet === true ? { updateSet: true } : {}),
+                            ...(entry.visitSet === false ? { visitSet: false } : {}),
+                            ...(entry.visitSet === true ? { visitSet: true } : {}),
+                            ...(entry.updatePing === false ? { updatePing: false } : {}),
+                            ...(entry.updatePing === true ? { updatePing: true } : {}),
+                            ...(entry.visitPing === false ? { visitPing: false } : {}),
+                            ...(entry.visitPing === true ? { visitPing: true } : {}),
                             ...(Number(entry.frequency) > 0 ? { frequency: Number(entry.frequency) } : {})
                         };
                     }

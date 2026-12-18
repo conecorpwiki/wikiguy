@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { COMMANDS, UPLOAD } = require("../config.js");
 const { PermissionFlagsBits } = require("discord.js");
-const { getServerFeature, getTrackerRoleId, getVisitPingRoleId, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds } = require("./serverConfig.js");
+const { getServerFeature, getTrackerRoleId, getVisitPingRoleId, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds, getTrackerRoutes } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
 const statePath = resolveStateFile("visitchecker.json", [path.join("tracker", "visitchecker.json")]);
@@ -244,20 +244,38 @@ async function checkTracker(client, game) {
             }
         }
 
-        // One poll serves both aspects; each part checks its own feature.
+        // One poll serves both aspects; each part checks its own feature and
+        // the per-aspect channel lists from /setup (null = every route).
         const canVisit = getServerFeature(channel.guildId, 'visitTracker');
         const canUpdate = getServerFeature(channel.guildId, 'updateTracker');
         if (!canVisit && !canUpdate) return;
         const settings = getTrackerConfig(channel.guildId);
+        const canVisitHere = canVisit && (!Array.isArray(settings.visitChannels) || settings.visitChannels.includes(channelId));
+        const canUpdateHere = canUpdate && (!Array.isArray(settings.updateChannels) || settings.updateChannels.includes(channelId));
+        if (!canVisitHere && !canUpdateHere) return;
+
+        // A route saved in another server cannot steer this channel's feed.
+        const route = getTrackerRoutes().get(channelId);
+        if (route?.ownerGuildId && route.ownerGuildId !== String(channel.guildId)) {
+            if (!warnedChannels.has(`owner:${channelId}`)) {
+                warnedChannels.add(`owner:${channelId}`);
+                console.warn(`Tracker: route for channel ${channelId} belongs to another server; skipping it.`);
+            }
+            return;
+        }
+
         const pingRoleId = getTrackerRoleId(channel.guildId);
         const visitPingRoleId = getVisitPingRoleId(channel.guildId);
 
-        // Posting needs Send Messages; report it once instead of failing every poll.
+        // Posting needs Send Messages (or Send Messages in Threads).
         const permissions = channel.permissionsFor?.(client.user);
-        if (permissions && !permissions.has(PermissionFlagsBits.SendMessages)) {
+        const requiredPermission = channel.isThread?.()
+            ? PermissionFlagsBits.SendMessagesInThreads
+            : PermissionFlagsBits.SendMessages;
+        if (permissions && !permissions.has(requiredPermission)) {
             if (!warnedChannels.has(channelId)) {
                 warnedChannels.add(channelId);
-                console.warn(`Tracker: missing Send Messages in channel ${channelId}; skipping it.`);
+                console.warn(`Tracker: missing ${requiredPermission === PermissionFlagsBits.SendMessagesInThreads ? "Send Messages in Threads" : "Send Messages"} in channel ${channelId}; skipping it.`);
             }
             return;
         }
@@ -279,7 +297,7 @@ async function checkTracker(client, game) {
         if (newPlaceIds.length > 0) {
             record.placeIds = currentPlaceIds;
             hasChanges = true;
-            if (canUpdate && announceUpdates) {
+            if (canUpdateHere && announceUpdates) {
                 const newPlacesList = newPlaceIds.map(id => {
                     const name = currentPlaceMap[id] || `Unknown Place (${id})`;
                     return `- [${name}](<https://www.roblox.com/games/${id}>)`;
@@ -315,13 +333,19 @@ async function checkTracker(client, game) {
         }
 
         if (Array.isArray(record.pendingUpdates) && record.pendingUpdates.length > 0) {
-            if (await flushUpdateBatch(channel, record, Date.now(), canUpdate && updatePing && Boolean(pingRoleId) && announceUpdates, settings)) hasChanges = true;
+            if (canUpdateHere && announceUpdates) {
+                if (await flushUpdateBatch(channel, record, Date.now(), updatePing && Boolean(pingRoleId), settings)) hasChanges = true;
+            } else {
+                // Nothing will be posted: drop the queue so it cannot flood later.
+                record.pendingUpdates = [];
+                hasChanges = true;
+            }
         }
 
         if (subplaceUpdates.length > 0) {
             for (const place of subplaceUpdates) {
                 const when = `<t:${Math.floor(new Date(place.updated).getTime() / 1000)}:R>`;
-                if (canUpdate && announceUpdates) {
+                if (canUpdateHere && announceUpdates) {
                     await channel.send(`**${record.name}**'s subplace [${place.name || `Place ${place.id}`}](<https://www.roblox.com/games/${place.id}>) updated ${when}!`);
                 }
             }
@@ -338,7 +362,7 @@ async function checkTracker(client, game) {
             if (nextMilestone > record.lastVisit) {
                 record.lastVisit = nextMilestone;
                 hasChanges = true;
-                if (canVisit && announceVisits) {
+                if (canVisitHere && announceVisits) {
                     // No role configured means no pings at all.
                     const roleId = visitPing && visitPingRoleId ? visitPingRoleId : null;
                     await channel.send(`${roleId ? `<@&${roleId}> ` : ""}**${record.name}** has reached **${nextMilestone.toLocaleString()}** visits!`);

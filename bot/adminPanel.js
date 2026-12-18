@@ -632,6 +632,10 @@ function normalizeLooseJson(text) {
                 i = j - 1;
                 continue;
             }
+            // Not a key: copy the whole token instead of rescanning it.
+            append(text.slice(i, j));
+            i = j - 1;
+            continue;
         }
 
         append(ch);
@@ -883,12 +887,12 @@ function formatTrackerAspect(distribution, aspect) {
             const object = entryObject(entry);
             const out = { universeId };
             if (aspect === "visit") {
-                if (object.visitSet === false) out.visitSet = false;
-                if (object.visitPing === true) out.visitPing = true;
+                if ((object.visitSet ?? object.visit) === false) out.visitSet = false;
+                if ((object.visitPing ?? object.ping) === true) out.visitPing = true;
                 if (Number(object.frequency) > 0) out.frequency = Number(object.frequency);
             } else {
-                if (object.updateSet === false) out.updateSet = false;
-                if (object.updatePing === false) out.updatePing = false;
+                if ((object.updateSet ?? object.update) === false) out.updateSet = false;
+                if ((object.updatePing ?? object.ping) === false) out.updatePing = false;
             }
             entries.set(universeId, Object.keys(out).length === 1 ? universeId : out);
         }
@@ -929,7 +933,7 @@ function applyTrackerAspect(guildId, selectedIds, entries, aspect) {
     const submitted = entries.length > 0
         ? new Map(entries.map(entry => [entry.universeId, entry]))
         : null;
-    const distribution = {};
+    const distribution = structuredClone(knownDistribution);
 
     for (const channelId of selectedIds) {
         const byId = new Map(toEntryList(knownDistribution[channelId]).map(entry => {
@@ -1596,12 +1600,12 @@ async function applyNewWikis(guildId, raw, setDefault) {
         }
         preparedNames.add(name.toLowerCase());
 
-        const baseUrl = String(wiki.baseUrl || "").trim().replace(/\/+$/, "");
+        const existing = catalogue[targetKey];
+        const baseUrl = String(wiki.baseUrl || existing?.baseUrl || "").trim().replace(/\/+$/, "");
         if (!isHttpUrl(baseUrl)) {
             return { error: `\`${name}\`: baseUrl must be an http(s) URL.` };
         }
 
-        const existing = catalogue[targetKey];
         let prefix;
         if (typeof wiki.prefix === "string" && wiki.prefix.trim()) {
             prefix = wiki.prefix.trim();
@@ -1624,19 +1628,10 @@ async function applyNewWikis(guildId, raw, setDefault) {
         const emojiInput = wiki.emoji !== undefined && wiki.emoji !== null ? String(wiki.emoji).trim() : "";
         const emoji = emojiInput || existing?.emoji || "";
 
-        // Untouched entries (the field is prefilled with the whole catalogue)
-        // are not rewritten as overrides and need no API lookup.
-        if (existing &&
-            existing.name === name &&
-            existing.baseUrl === baseUrl &&
-            String(existing.prefix || "") === prefix &&
-            String(existing.emoji || "") === emoji) {
-            continue;
-        }
-
-        // apiEndpoint and articlePath are optional: resolve them from baseUrl.
-        let apiEndpoint = String(wiki.apiEndpoint || "").trim();
-        let articlePath = String(wiki.articlePath || "").trim();
+        // apiEndpoint and articlePath default to the existing values; discovery
+        // only runs when one is still missing.
+        let apiEndpoint = String(wiki.apiEndpoint || existing?.apiEndpoint || "").trim();
+        let articlePath = String(wiki.articlePath || existing?.articlePath || "").trim();
         if (!apiEndpoint || !articlePath) {
             const discovered = await discoverWikiEndpoints(baseUrl);
             if (!discovered) {
@@ -1651,6 +1646,18 @@ async function applyNewWikis(guildId, raw, setDefault) {
         if (!articlePath.endsWith("/")) articlePath += "/";
         if (!isHttpUrl(articlePath)) {
             return { error: `\`${name}\`: articlePath must be an http(s) URL.` };
+        }
+
+        // Untouched entries (the field is prefilled with the whole catalogue)
+        // are not rewritten as overrides.
+        if (existing &&
+            existing.name === name &&
+            existing.baseUrl === baseUrl &&
+            existing.apiEndpoint === apiEndpoint &&
+            existing.articlePath === articlePath &&
+            String(existing.prefix || "") === prefix &&
+            String(existing.emoji || "") === emoji) {
+            continue;
         }
 
         prepared.push({
@@ -1917,7 +1924,9 @@ async function handleAdminModal(interaction) {
             const distribution = applyTrackerAspect(guildId, selectedIds, parsed.entries, "visit");
             saveOk = setServerOverrides(guildId, {
                 visitPingRoleId: roleId,
-                tracker: { frequency, distribution }
+                // Channels not selected only stop visit posts, their update
+                // routes stay untouched.
+                tracker: { frequency, distribution, visitChannels: selectedIds }
             });
         }
     } else if (type === "updatetracker") {
@@ -1945,7 +1954,7 @@ async function handleAdminModal(interaction) {
 
             const distribution = applyTrackerAspect(guildId, selectedIds, parsed.entries, "update");
             const patch = {
-                tracker: { updatePingAfterMs: pingAfterHours * 3600000, distribution }
+                tracker: { updatePingAfterMs: pingAfterHours * 3600000, distribution, updateChannels: selectedIds }
             };
             if (roleId !== currentRole) patch.trackerRoleId = roleId;
             saveOk = setServerOverrides(guildId, patch);
@@ -2273,11 +2282,12 @@ async function handleAdminModal(interaction) {
     } else if (type === "permissions") {
         const roles = [...(interaction.fields.getSelectedRoles("interwikiRoles", false)?.keys?.() || [])];
         const users = [...(interaction.fields.getSelectedUsers("interwikiUsers", false)?.keys?.() || [])];
-        // @everyone (the guild ID) or an empty selection means everyone.
-        const everyone = (roles.length === 0 && users.length === 0) || roles.includes(String(guildId));
+        // @everyone (the guild ID) or an empty selection means everyone; store
+        // explicit empty lists so the decision can be exported.
+        const everyone = roles.includes(String(guildId));
         saveOk = setServerOverrides(guildId, {
-            interwikiRoles: everyone ? null : roles,
-            interwikiUsers: everyone ? null : users
+            interwikiRoles: everyone ? [] : roles,
+            interwikiUsers: everyone ? [] : users
         });
     } else if (type === "import") {
         try {
@@ -2450,8 +2460,17 @@ async function handleAdminInteraction(interaction) {
             await interaction.deferUpdate().catch(() => {});
             return true;
         }
-        // The group list comes from the wiki, so fetch it before opening.
-        if (type === "userlookup") await loadUserGroups(interaction.guildId);
+        // The group list comes from the wiki, but a cold lookup must never delay
+        // the modal: fall back to cached/default options after a short wait.
+        if (type === "userlookup") {
+            await Promise.race([
+                loadUserGroups(interaction.guildId),
+                new Promise(resolve => {
+                    const timer = setTimeout(resolve, 1500);
+                    timer.unref?.();
+                })
+            ]);
+        }
         const modal = buildModal(type, interaction.guild);
         if (modal) {
             await interaction.showModal(modal).catch(error =>

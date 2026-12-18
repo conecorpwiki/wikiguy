@@ -288,6 +288,7 @@ function resetServerOverrides(guildId) {
         persist(current);
         saved = current;
         // A stale archive would revive the settings on the next restart.
+        let durable = true;
         try {
             const archiveDir = path.join(DATA_DIR, "archive");
             if (fs.existsSync(archiveDir)) {
@@ -299,10 +300,14 @@ function resetServerOverrides(guildId) {
             }
         } catch (error) {
             console.warn("Could not remove archived settings:", error.message);
+            durable = false;
         }
         // Back up immediately so a pre-reset backup is never the newest one.
-        createBackup("after reset");
-        return true;
+        if (!createBackup("after reset")) durable = false;
+        if (!durable) {
+            console.error("Reset was saved but is not durable: archive cleanup or backup failed.");
+        }
+        return durable;
     } catch (error) {
         console.error("Could not save server config:", error.message);
         return false;
@@ -605,6 +610,33 @@ function getTrackerConfig(guildId) {
     return { ...TRACKER, ...(getServerConfig(id).tracker || {}) };
 }
 
+// Visit pings can use their own role; it falls back to the update role.
+function getVisitPingRoleId(guildId) {
+    const config = getServerConfig(guildId);
+    return config.visitPingRoleId || getTrackerRoleId(guildId);
+}
+
+// Every configured route with the server that supplied it (null = operator
+// route from config.js). Used to enforce route ownership at delivery.
+function getTrackerRoutes() {
+    const routes = new Map();
+    for (const [channelId, universes] of Object.entries(TRACKER?.distribution || {})) {
+        routes.set(channelId, { universes, ownerGuildId: null });
+    }
+    const ids = new Set([
+        ...Object.keys(saved),
+        ...Object.keys(editMe || {}).filter(id => id !== "default")
+    ]);
+    for (const id of ids) {
+        const distribution = getServerConfig(id).tracker?.distribution;
+        if (!distribution || typeof distribution !== "object" || Array.isArray(distribution)) continue;
+        for (const [channelId, universes] of Object.entries(distribution)) {
+            routes.set(channelId, { universes, ownerGuildId: String(id) });
+        }
+    }
+    return routes;
+}
+
 // Every server's saved distribution is merged over the global one, so a
 // tracker configured in one server still tracks its channels.
 function getTrackerDistributions() {
@@ -625,30 +657,10 @@ function getTrackerDistributions() {
     return merged;
 }
 function getEventTrackerConfig(guildId) {
-    let config = { ...EVENT_TRACKER };
-    const mergeDistribution = distribution => {
-        if (!distribution || typeof distribution !== "object" || Array.isArray(distribution)) return;
-        config.distribution = { ...(config.distribution || {}), ...distribution };
-    };
-
-    // Routes from every server stay in the poll list, and createDiscordEvents is
-    // never inherited from another server.
-    for (const id of Object.keys(saved).sort()) {
-        const server = saved[id]?.eventTracker;
-        if (!server) continue;
-        const { distribution, createDiscordEvents, ...rest } = server;
-        config = { ...config, ...rest };
-        mergeDistribution(distribution);
-    }
-    if (guildId) {
-        const server = getServerConfig(guildId).eventTracker;
-        if (server) {
-            const { distribution, ...rest } = server;
-            config = { ...config, ...rest };
-            mergeDistribution(distribution);
-        }
-    }
-    return config;
+    // Shared scheduler/query policy is operator-owned: without a guild only the
+    // deployment defaults apply, never another guild's saved overrides.
+    if (!guildId) return { ...EVENT_TRACKER };
+    return { ...EVENT_TRACKER, ...(getServerConfig(guildId).eventTracker || {}) };
 }
 
 function getWatcherInterval(guildId, kind) {
@@ -709,12 +721,6 @@ function getServerProfile(guildId) {
 function getTrackerRoleId(guildId) {
     const config = getServerConfig(guildId);
     return config.trackerRoleId || TRACKER?.roleId || null;
-}
-
-function getVisitPingRoleId(guildId) {
-    const config = getServerConfig(guildId);
-    // Falls back to the update tracker role.
-    return config.visitPingRoleId || config.trackerRoleId || TRACKER?.roleId || null;
 }
 
 // Custom emoji shown on /speedrun buttons (falls back to config.js).
@@ -787,20 +793,30 @@ function migrateDistribution(distribution) {
             if (entry.update === undefined && entry.visit === undefined && entry.ping === undefined) return entry;
 
             const next = { ...entry };
+            let entryChanged = false;
             if (next.update !== undefined) {
-                next.updateSet = next.update;
+                if (next.updateSet === undefined) next.updateSet = next.update;
                 delete next.update;
+                entryChanged = true;
             }
             if (next.visit !== undefined) {
-                next.visitSet = next.visit;
+                if (next.visitSet === undefined) next.visitSet = next.visit;
                 delete next.visit;
+                entryChanged = true;
             }
             if (next.ping !== undefined) {
-                next.updatePing = next.ping;
-                if (next.ping === true) next.visitPing = true;
-                delete next.ping;
+                if (next.updatePing === undefined) {
+                    next.updatePing = next.ping;
+                    entryChanged = true;
+                }
+                if (next.visitPing === undefined && next.ping === true) {
+                    next.visitPing = true;
+                    entryChanged = true;
+                }
+                // `ping` is kept: the event tracker still reads it for shared
+                // routes, and ping:false must keep suppressing its mentions.
             }
-            changed = true;
+            if (entryChanged) changed = true;
             return next;
         });
         distribution[channelId] = Array.isArray(universes) ? migrated : migrated[0];
@@ -933,6 +949,8 @@ module.exports = {
     getUploadConfig,
     getTrackerConfig,
     getTrackerDistributions,
+    getTrackerRoutes,
+    getVisitPingRoleId,
     getEventTrackerConfig,
     getWatcherInterval,
     getTalkWikis,
@@ -941,7 +959,6 @@ module.exports = {
     getDefaultWikiKey,
     getServerProfile,
     getTrackerRoleId,
-    getVisitPingRoleId,
     getSpeedrunEmoji,
     getContribsEmoji,
     isAdminUser,

@@ -11,7 +11,7 @@ const {
     TextDisplayBuilder
 } = require("discord.js");
 const { COMMANDS, UPLOAD } = require("../config.js");
-const { getServerFeature, getTrackerRoleId, getEventTrackerConfig, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds } = require("./serverConfig.js");
+const { getServerFeature, getTrackerRoleId, getEventTrackerConfig, getTrackerConfig, getTrackerDistributions, getConfiguredGuildIds, getTrackerRoutes } = require("./serverConfig.js");
 const { resolveStateFile } = require("./monitorState.js");
 
 const statePath = resolveStateFile("eventchecker.json", [path.join("tracker", "eventchecker.json")]);
@@ -577,6 +577,18 @@ async function checkEventTracker(client, game, extraGames = []) {
                 // Calendar reconciliation and other destinations do not need
                 // this channel, so keep going.
                 channel = null;
+            }
+        }
+
+        if (channel) {
+            // A route saved in another server cannot steer this channel's feed.
+            const route = getTrackerRoutes().get(channelId);
+            if (route?.ownerGuildId && route.ownerGuildId !== String(channel.guildId)) {
+                if (!warnedChannels.has(`owner:${channelId}`)) {
+                    warnedChannels.add(`owner:${channelId}`);
+                    console.warn(`Event tracker: route for channel ${channelId} belongs to another server; skipping it.`);
+                }
+                return;
             }
         }
 
