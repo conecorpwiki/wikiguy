@@ -3,14 +3,14 @@ const { PAGE_CACHE_MS, WIKIS } = require("../config.js");
 const { getBotName, getBotUserAgent } = require("../bot/name.js");
 const cheerio = require('cheerio');
 
-// MediaWiki serves Special:Badtitle when a requested title is invalid. It is
+// mediawiki serves Special:Badtitle when a requested title is invalid. it is
 // never a real page the bot should embed, even though the API reports it as
 // an existing page (often as the target of a redirect).
 function isBadTitle(title) {
     return String(title ?? '').trim().toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ') === 'special:badtitle';
 }
 
-// --- CACHING ---
+// --- caching ---
 const CANONICAL_CACHE = new Map();
 const PAGE_DATA_CACHE = new Map();
 const INTERWIKI_CACHE = new Map();
@@ -41,22 +41,22 @@ function pruneCache(map) {
     }
 }
 
-// --- UTILITIES ---
+// --- utilities ---
 function getFullSizeImageUrl(url) {
     if (!url || !url.includes('/thumb/')) return url;
     try {
         const urlObj = new URL(url);
         if (urlObj.pathname.includes('/thumb/')) {
-            // Remove /thumb/ from pathname
+            // remove /thumb/ from pathname
             urlObj.pathname = urlObj.pathname.replace(/\/thumb\//, '/');
-            // Remove the last segment (thumbnail size part)
+            // remove the last segment (thumbnail size part)
             const pathParts = urlObj.pathname.split('/');
             pathParts.pop();
             urlObj.pathname = pathParts.join('/');
             return urlObj.href;
         }
     } catch (e) {
-        // Fallback for weird URLs
+        // fallback for weird URLs
         let newUrl = url.replace(/\/thumb\//, '/');
         const lastSlash = newUrl.lastIndexOf('/');
         if (lastSlash !== -1) {
@@ -65,6 +65,31 @@ function getFullSizeImageUrl(url) {
         return newUrl;
     }
     return url;
+}
+
+// discord media galleries can't render SVGs. mediawiki rasterizes them on
+// request, so an SVG URL is swapped for a PNG thumbnail of the same file.
+function getGalleryImageUrl(url, width = 800) {
+    if (!url) return url;
+
+    let urlObj;
+    try {
+        urlObj = new URL(url);
+    } catch {
+        return url;
+    }
+
+    // expected shape: <base>/<x>/<xy>/<file>.svg
+    const parts = urlObj.pathname.split('/');
+    const filename = parts.pop();
+    if (!/\.svg$/i.test(filename || '') || parts.length < 2) return url;
+
+    const hash2 = parts.pop();
+    const hash1 = parts.pop();
+    // unhashed upload paths (e.g. /images/Logo.svg) have no hash directories.
+    if (hash1.length !== 1 || hash2.length !== 2 || !hash2.startsWith(hash1)) return url;
+    urlObj.pathname = [...parts, 'thumb', hash1, hash2, filename, `${width}px-${filename}.png`].join('/');
+    return urlObj.href;
 }
 
 function linkIntroductionPageName(content, pageTitle, wikiConfig) {
@@ -121,10 +146,10 @@ function htmlToMarkdown(html, baseUrl, $existing = null) {
     const $ = $existing || cheerio.load(html);
 
     if (!html && $existing) {
-        // If we are using an existing cheerio instance, we should work with it as is.
+        // if we're using an existing cheerio instance, we should work with it as is.
     }
 
-    // Remove unwanted elements
+    // remove unwanted elements
     $('.toc, #toc, .mw-table-of-contents').remove();
     $('.tabber').each((_, tabber) => {
         const $tabber = $(tabber);
@@ -205,20 +230,21 @@ function htmlToMarkdown(html, baseUrl, $existing = null) {
         text += convertNode(node);
     });
 
-    // Fix formatting: collapse multiple spaces and handle newlines
-    text = text.replace(/[ \t]+/g, ' '); // Collapse spaces/tabs
-    text = text.replace(/\n\s*\n/g, '\n\n'); // Max two newlines
-    text = text.replace(/ +/g, ' '); // One more pass for space cleanup after newline adjustments
+    // fix formatting: collapse multiple spaces and handle newlines
+    text = text.replace(/[ \t]+/g, ' '); // collapse spaces/tabs
+    text = text.replace(/\n\s*\n/g, '\n\n'); // max two newlines
+    text = text.replace(/ +/g, ' '); // one more pass for space cleanup after newline adjustments
 
     return text.trim();
 }
 
-// --- WIKI API FUNCTIONS ---
+// --- wiki api functions ---
 
 async function findCanonicalTitle(input, wikiConfig) {
     if (!input) return null;
     const raw = String(input).trim();
-    const wikiKey = wikiConfig.prefix || wikiConfig.baseUrl;
+    // scope caches to the actual source, not a guild-editable alias/prefix.
+    const wikiKey = wikiConfig.apiEndpoint || wikiConfig.baseUrl;
     const cacheKey = `${wikiKey}:${raw.toLowerCase()}`;
 
     const cachedCanonical = getCachedValue(CANONICAL_CACHE, cacheKey);
@@ -280,13 +306,38 @@ async function findCanonicalTitle(input, wikiConfig) {
     return null;
 }
 
+// direct URL for a File: page (used for the WikiSEO page image).
+async function getFileUrl(fileTitle, wikiConfig) {
+    try {
+        const params = new URLSearchParams({
+            action: "query",
+            format: "json",
+            titles: fileTitle,
+            prop: "imageinfo",
+            iiprop: "url"
+        });
+        const res = await fetch(`${wikiConfig.apiEndpoint}?${params}`, {
+            headers: { "User-Agent": getBotUserAgent() }
+        });
+        if (!res.ok) return null;
+        const page = Object.values((await res.json()).query?.pages || {})[0];
+        let url = page?.imageinfo?.[0]?.url || null;
+        if (url && url.startsWith("//")) url = `https:${url}`;
+        return url;
+    } catch (error) {
+        console.warn("getFileUrl failed:", error.message);
+        return null;
+    }
+}
+
 async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
     if (!input) return null;
     const raw = String(input).trim();
-    const wikiKey = wikiConfig.prefix || wikiConfig.baseUrl;
+    // scope caches to the actual source, not a guild-editable alias/prefix.
+    const wikiKey = wikiConfig.apiEndpoint || wikiConfig.baseUrl;
     const cacheKey = `${wikiKey}:${raw.toLowerCase()}`;
 
-    // 1. Check Cache
+    // 1. check cache
     const cachedCanonical = getCachedValue(CANONICAL_CACHE, cacheKey);
     if (cachedCanonical !== undefined) {
         if (isBadTitle(cachedCanonical)) return null;
@@ -299,12 +350,12 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
     }
 
     try {
-        // 2. Try combined query
+        // 2. try combined query
         const params = new URLSearchParams({
             action: "query",
             format: "json",
             titles: raw,
-            prop: "extracts|pageimages",
+            prop: "extracts|pageimages|pageprops",
             exintro: "1",
             pithumbsize: "512",
             redirects: "1",
@@ -320,7 +371,7 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
         let pageId = json.query?.pageids?.[0];
         let page = json.query?.pages?.[pageId];
 
-        // 3. If missing, try intitle search
+        // 3. if missing, try intitle search
         if (!page || page.missing !== undefined) {
             if (!allowSearch) return null;
             const canonical = await findCanonicalTitle(raw, wikiConfig);
@@ -330,15 +381,41 @@ async function getPageData(input, wikiConfig, { allowSearch = true } = {}) {
             return null;
         }
 
-        // 4. Extract data
+        // 4. extract data
         const canonical = page.title;
         if (isBadTitle(canonical)) return null;
-        const extract = page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null;
-        const imageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
 
-        const data = { extract, imageUrl };
+        // WikiSEO description / image take precedence over the normal extract.
+        const pageProps = page.pageprops || {};
+        const seoDescription = typeof pageProps.description === "string" ? pageProps.description.trim() : "";
+        // A lone "." is a placeholder, not a real description.
+        const usableSeoDescription = seoDescription && seoDescription !== "." ? seoDescription : "";
+        // page_image_free first, then the generic page image.
+        const seoImageName = String(pageProps.page_image_free || pageProps.image || "").trim();
 
-        // 5. Update Cache
+        const extract = usableSeoDescription || (page.extract ? htmlToMarkdown(page.extract, wikiConfig.baseUrl) : null);
+
+        let fullImageUrl = getFullSizeImageUrl(page.thumbnail?.source || null);
+        if (seoImageName) {
+            const seoImageUrl = /^https?:\/\//i.test(seoImageName)
+                ? seoImageName
+                : await getFileUrl(/^File:/i.test(seoImageName) ? seoImageName : `File:${seoImageName}`, wikiConfig);
+            if (seoImageUrl) fullImageUrl = seoImageUrl;
+        }
+        const convertedImageUrl = getGalleryImageUrl(fullImageUrl);
+        const couldConvert = convertedImageUrl !== fullImageUrl;
+        // SVGs can't be shown in a discord embed: keep the wiki's PNG thumbnail
+        // as the fallback, and hand the original SVG to callers that can
+        // rasterize it themselves.
+        const isSvg = /\.svg($|[?/])/i.test(String(fullImageUrl || ""));
+        const imageUrl = couldConvert
+            ? convertedImageUrl
+            : (isSvg && page.thumbnail?.source ? page.thumbnail.source : fullImageUrl);
+        const imageSvgUrl = couldConvert ? fullImageUrl : null;
+
+        const data = { extract, imageUrl, imageSvgUrl };
+
+        // 5. update cache
         setCachedValue(CANONICAL_CACHE, cacheKey, canonical);
 
         setCachedValue(PAGE_DATA_CACHE, `${wikiKey}:${canonical}`, data);
@@ -616,7 +693,7 @@ async function getSectionIndex(pageTitle, sectionName, wikiConfig) {
                 })
                 .sort((left, right) => right.score - left.score)[0];
 
-            // Avoid returning an unrelated section for a completely invalid fragment.
+            // avoid returning an unrelated section for a completely invalid fragment.
             if (closest && closest.score >= 0.45) match = closest;
         }
 
@@ -660,6 +737,29 @@ async function getSectionContent(pageTitle, sectionName, wikiConfig) {
         const $ = cheerio.load(html);
         const galleryItems = [];
 
+        // the section parse includes subsections. keep only this section's own
+        // content: cut at the first heading after the section's own heading.
+        const root = $('.mw-parser-output').length ? $('.mw-parser-output') : $.root();
+        const children = root.children().toArray();
+        // newer mediawiki wraps headings in <div class="mw-heading mw-headingN">.
+        const isHeading = element =>
+            /^h[1-6]$/i.test(element.tagName || "") ||
+            /(^|\s)mw-heading(\s|$)/.test(element.attribs?.class || "");
+        let headings = 0;
+        for (let i = 0; i < children.length; i++) {
+            if (!isHeading(children[i])) continue;
+            headings++;
+            if (headings === 2) {
+                for (const element of children.slice(i)) $(element).remove();
+                break;
+            }
+        }
+        // the section name is already shown elsewhere (links/title).
+        const ownHeading = $("h1, h2, h3, h4, h5, h6").first();
+        const headingWrapper = ownHeading.closest(".mw-heading");
+        if (headingWrapper.length) headingWrapper.remove();
+        else ownHeading.remove();
+
         $('ul.gallery .gallerybox').each((i, el) => {
             const $el = $(el);
             const img = $el.find('img').first();
@@ -670,15 +770,17 @@ async function getSectionContent(pageTitle, sectionName, wikiConfig) {
                 if (src.startsWith('//')) src = 'https:' + src;
                 else if (src.startsWith('/')) src = new URL(src, wikiConfig.baseUrl).href;
 
-                // Transform to full-size URL
+                // transform to full-size URL
                 src = getFullSizeImageUrl(src);
+                // SVGs can't be shown in a discord media gallery; use a PNG.
+                src = getGalleryImageUrl(src);
 
                 const caption = $el.find('.gallerytext').text().trim();
                 galleryItems.push({ url: src, caption });
             }
         });
 
-        // Remove gallery from HTML to avoid duplicating captions in content
+        // remove gallery from html to avoid duplicating captions in content
         if (galleryItems.length > 0) {
             $('ul.gallery').remove();
         }
@@ -789,7 +891,7 @@ async function parseTemplates(text, wikiConfig) {
         const { fullMatch, templateName, param, index, length } = m;
         let replacement = fullMatch;
 
-        // Template embeds default to the Template: namespace. {{:this}} means
+        // template embeds default to the Template: namespace. {{:this}} means
         // the main namespace page and {{:Help:this}} means Help:this, matching
         // wikitext transclusion rules.
         let pageTitle = templateName.trim();
